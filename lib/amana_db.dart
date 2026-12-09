@@ -1,0 +1,779 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
+import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:sqflite/sqflite.dart';
+
+String fmtMoney(double amount) => '₦${NumberFormat('#,##0.00').format(amount)}';
+double parseNum(String s) => double.tryParse(s.trim().replaceAll(',', '')) ?? 0.0;
+
+class AmanaMath {
+  static double computeWac({
+    required double currentQty,
+    required double currentWac,
+    required double addedQty,
+    required double unitCost,
+  }) {
+    if (addedQty <= 0) return currentWac;
+    final safeQty = currentQty < 0 ? 0.0 : currentQty;
+    final totalQty = safeQty + addedQty;
+    if (totalQty <= 0) return unitCost;
+    return ((safeQty * currentWac) + (addedQty * unitCost)) / totalQty;
+  }
+
+  static String hashPin(String pin) {
+    final bytes = utf8.encode('amana_bm_v1:${pin.trim()}');
+    return sha256.convert(bytes).toString();
+  }
+}
+
+enum StaffRole {
+  admin,
+  manager,
+  cashier;
+
+  String get label => switch (this) {
+        StaffRole.admin => 'Admin',
+        StaffRole.manager => 'Manager',
+        StaffRole.cashier => 'Cashier',
+      };
+
+  static StaffRole fromString(String value) => StaffRole.values.firstWhere(
+        (e) => e.name == value.toLowerCase(),
+        orElse: () => StaffRole.cashier,
+      );
+}
+
+class StaffUser {
+  final int? id;
+  final String name;
+  final StaffRole role;
+  final String pinHash;
+  final bool active;
+  final String createdAt;
+  StaffUser({this.id, required this.name, required this.role, required this.pinHash, this.active = true, required this.createdAt});
+  factory StaffUser.fromMap(Map<String, dynamic> m) => StaffUser(
+        id: m['id'] as int?,
+        name: m['name'] as String,
+        role: StaffRole.fromString(m['role'] as String),
+        pinHash: m['pin_hash'] as String,
+        active: (m['active'] as int? ?? 1) == 1,
+        createdAt: m['created_at'] as String,
+      );
+}
+
+class Product {
+  final int? id;
+  final String sku;
+  final String name;
+  final String unit;
+  final double stockQty;
+  final double wacCost;
+  final double sellPrice;
+  final double reorderLevel;
+  final String updatedAt;
+  Product({this.id, required this.sku, required this.name, required this.unit, required this.stockQty, required this.wacCost, required this.sellPrice, this.reorderLevel = 5, required this.updatedAt});
+  factory Product.fromMap(Map<String, dynamic> m) => Product(
+        id: m['id'] as int?,
+        sku: m['sku'] as String,
+        name: m['name'] as String,
+        unit: m['unit'] as String,
+        stockQty: (m['stock_qty'] as num).toDouble(),
+        wacCost: (m['wac_cost'] as num).toDouble(),
+        sellPrice: (m['sell_price'] as num).toDouble(),
+        reorderLevel: (m['reorder_level'] as num?)?.toDouble() ?? 5.0,
+        updatedAt: m['updated_at'] as String,
+      );
+  Map<String, dynamic> toMap() => {'id': id, 'sku': sku, 'name': name, 'unit': unit, 'stock_qty': stockQty, 'wac_cost': wacCost, 'sell_price': sellPrice, 'reorder_level': reorderLevel, 'updated_at': updatedAt};
+}
+
+class Customer {
+  final int? id;
+  final String name;
+  final String phone;
+  final String address;
+  final double balanceDue;
+  final String createdAt;
+  Customer({this.id, required this.name, required this.phone, required this.address, this.balanceDue = 0, required this.createdAt});
+  factory Customer.fromMap(Map<String, dynamic> m) => Customer(
+        id: m['id'] as int?,
+        name: m['name'] as String,
+        phone: m['phone'] as String? ?? '',
+        address: m['address'] as String? ?? '',
+        balanceDue: (m['balance_due'] as num?)?.toDouble() ?? 0.0,
+        createdAt: m['created_at'] as String,
+      );
+  Map<String, dynamic> toMap() => {'id': id, 'name': name, 'phone': phone, 'address': address, 'balance_due': balanceDue, 'created_at': createdAt};
+}
+
+class Supplier {
+  final int? id;
+  final String name;
+  final String phone;
+  final String address;
+  final double balanceOwed;
+  final String createdAt;
+  Supplier({this.id, required this.name, required this.phone, required this.address, this.balanceOwed = 0, required this.createdAt});
+  factory Supplier.fromMap(Map<String, dynamic> m) => Supplier(
+        id: m['id'] as int?,
+        name: m['name'] as String,
+        phone: m['phone'] as String? ?? '',
+        address: m['address'] as String? ?? '',
+        balanceOwed: (m['balance_owed'] as num?)?.toDouble() ?? 0.0,
+        createdAt: m['created_at'] as String,
+      );
+  Map<String, dynamic> toMap() => {'id': id, 'name': name, 'phone': phone, 'address': address, 'balance_owed': balanceOwed, 'created_at': createdAt};
+}
+
+class CartLine {
+  final Product product;
+  double qty;
+  double unitPrice;
+  double unitCost;
+  CartLine({required this.product, required this.qty, required this.unitPrice, required this.unitCost});
+  double get lineTotal => qty * unitPrice;
+}
+
+class SaleRecord {
+  final int? id;
+  final String receiptNo;
+  final int? customerId;
+  final String customerName;
+  final int? staffId;
+  final String staffName;
+  final String paymentMethod;
+  final double subtotal;
+  final double discount;
+  final double total;
+  final double amountPaid;
+  final double balanceAdded;
+  final double totalCost;
+  final String status;
+  final String? refundedBy;
+  final String createdAt;
+  SaleRecord({this.id, required this.receiptNo, this.customerId, required this.customerName, this.staffId, required this.staffName, required this.paymentMethod, required this.subtotal, required this.discount, required this.total, required this.amountPaid, required this.balanceAdded, required this.totalCost, required this.status, this.refundedBy, required this.createdAt});
+  factory SaleRecord.fromMap(Map<String, dynamic> m) => SaleRecord(
+        id: m['id'] as int?,
+        receiptNo: m['receipt_no'] as String,
+        customerId: m['customer_id'] as int?,
+        customerName: m['customer_name'] as String? ?? 'Walk-in',
+        staffId: m['staff_id'] as int?,
+        staffName: m['staff_name'] as String? ?? '',
+        paymentMethod: m['payment_method'] as String,
+        subtotal: (m['subtotal'] as num).toDouble(),
+        discount: (m['discount'] as num).toDouble(),
+        total: (m['total'] as num).toDouble(),
+        amountPaid: (m['amount_paid'] as num).toDouble(),
+        balanceAdded: (m['balance_added'] as num).toDouble(),
+        totalCost: (m['total_cost'] as num).toDouble(),
+        status: m['status'] as String,
+        refundedBy: m['refunded_by'] as String?,
+        createdAt: m['created_at'] as String,
+      );
+}
+
+class SaleItemRecord {
+  final int? id;
+  final int saleId;
+  final int productId;
+  final String productName;
+  final double qty;
+  final double unitPrice;
+  final double unitCost;
+  SaleItemRecord({this.id, required this.saleId, required this.productId, required this.productName, required this.qty, required this.unitPrice, required this.unitCost});
+  factory SaleItemRecord.fromMap(Map<String, dynamic> m) => SaleItemRecord(
+        id: m['id'] as int?,
+        saleId: m['sale_id'] as int,
+        productId: m['product_id'] as int,
+        productName: m['product_name'] as String,
+        qty: (m['qty'] as num).toDouble(),
+        unitPrice: (m['unit_price'] as num).toDouble(),
+        unitCost: (m['unit_cost'] as num).toDouble(),
+      );
+}
+
+class DebtPaymentRecord {
+  final int? id;
+  final int customerId;
+  final String customerName;
+  final double amount;
+  final String method;
+  final String note;
+  final String staffName;
+  final String createdAt;
+  DebtPaymentRecord({this.id, required this.customerId, required this.customerName, required this.amount, required this.method, required this.note, required this.staffName, required this.createdAt});
+  factory DebtPaymentRecord.fromMap(Map<String, dynamic> m) => DebtPaymentRecord(
+        id: m['id'] as int?,
+        customerId: m['customer_id'] as int,
+        customerName: m['customer_name'] as String,
+        amount: (m['amount'] as num).toDouble(),
+        method: m['method'] as String,
+        note: m['note'] as String? ?? '',
+        staffName: m['staff_name'] as String,
+        createdAt: m['created_at'] as String,
+      );
+}
+
+class PurchaseOrderRecord {
+  final int? id;
+  final String poNumber;
+  final int supplierId;
+  final String supplierName;
+  final String status;
+  final double totalAmount;
+  final double amountPaid;
+  final String createdAt;
+  PurchaseOrderRecord({this.id, required this.poNumber, required this.supplierId, required this.supplierName, required this.status, required this.totalAmount, required this.amountPaid, required this.createdAt});
+  factory PurchaseOrderRecord.fromMap(Map<String, dynamic> m) => PurchaseOrderRecord(
+        id: m['id'] as int?,
+        poNumber: m['po_number'] as String,
+        supplierId: m['supplier_id'] as int,
+        supplierName: m['supplier_name'] as String,
+        status: m['status'] as String,
+        totalAmount: (m['total_amount'] as num).toDouble(),
+        amountPaid: (m['amount_paid'] as num).toDouble(),
+        createdAt: m['created_at'] as String,
+      );
+}
+
+class ExpenseRecord {
+  final int? id;
+  final String category;
+  final String description;
+  final double amount;
+  final String staffName;
+  final String createdAt;
+  ExpenseRecord({this.id, required this.category, required this.description, required this.amount, required this.staffName, required this.createdAt});
+  factory ExpenseRecord.fromMap(Map<String, dynamic> m) => ExpenseRecord(
+        id: m['id'] as int?,
+        category: m['category'] as String,
+        description: m['description'] as String,
+        amount: (m['amount'] as num).toDouble(),
+        staffName: m['staff_name'] as String,
+        createdAt: m['created_at'] as String,
+      );
+}
+
+class AuditLogRecord {
+  final int? id;
+  final String actorName;
+  final String actorRole;
+  final String action;
+  final String details;
+  final String createdAt;
+  AuditLogRecord({this.id, required this.actorName, required this.actorRole, required this.action, required this.details, required this.createdAt});
+  factory AuditLogRecord.fromMap(Map<String, dynamic> m) => AuditLogRecord(
+        id: m['id'] as int?,
+        actorName: m['actor_name'] as String,
+        actorRole: m['actor_role'] as String,
+        action: m['action'] as String,
+        details: m['details'] as String,
+        createdAt: m['created_at'] as String,
+      );
+}
+
+class SyncOutboxRecord {
+  final int? id;
+  final String entityType;
+  final String entityId;
+  final String operation;
+  final String payloadJson;
+  final bool synced;
+  final String createdAt;
+  SyncOutboxRecord({this.id, required this.entityType, required this.entityId, required this.operation, required this.payloadJson, required this.synced, required this.createdAt});
+  factory SyncOutboxRecord.fromMap(Map<String, dynamic> m) => SyncOutboxRecord(
+        id: m['id'] as int?,
+        entityType: m['entity_type'] as String,
+        entityId: m['entity_id'] as String,
+        operation: m['operation'] as String,
+        payloadJson: m['payload_json'] as String,
+        synced: (m['synced'] as int? ?? 0) == 1,
+        createdAt: m['created_at'] as String,
+      );
+}
+
+class DashboardSummary {
+  final double todaySales;
+  final double todayProfit;
+  final double todayExpenses;
+  final double totalReceivables;
+  final double totalPayables;
+  final int lowStockCount;
+  final int pendingSyncCount;
+  DashboardSummary({required this.todaySales, required this.todayProfit, required this.todayExpenses, required this.totalReceivables, required this.totalPayables, required this.lowStockCount, required this.pendingSyncCount});
+}
+
+class AmanaDb {
+  AmanaDb._();
+  static final AmanaDb instance = AmanaDb._();
+  static Database? _db;
+
+  Future<Database> get database async {
+    if (_db != null) return _db!;
+    final dbDir = await getDatabasesPath();
+    _db = await openDatabase(p.join(dbDir, 'amana_business_manager.db'), version: 1, onCreate: _onCreate);
+    return _db!;
+  }
+
+  String _now() => DateTime.now().toIso8601String();
+  String _todayPrefix() => DateTime.now().toIso8601String().substring(0, 10);
+
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute('''CREATE TABLE staff_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, role TEXT NOT NULL, pin_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, stock_qty REAL NOT NULL DEFAULT 0, wac_cost REAL NOT NULL DEFAULT 0, sell_price REAL NOT NULL DEFAULT 0, reorder_level REAL NOT NULL DEFAULT 5, updated_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, address TEXT, balance_due REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, address TEXT, balance_owed REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE sales (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt_no TEXT NOT NULL, customer_id INTEGER, customer_name TEXT, staff_id INTEGER, staff_name TEXT, payment_method TEXT NOT NULL, subtotal REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, total REAL NOT NULL, amount_paid REAL NOT NULL, balance_added REAL NOT NULL DEFAULT 0, total_cost REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'completed', refunded_by TEXT, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE sale_items (id INTEGER PRIMARY KEY AUTOINCREMENT, sale_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, qty REAL NOT NULL, unit_price REAL NOT NULL, unit_cost REAL NOT NULL)''');
+    await db.execute('''CREATE TABLE debt_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, customer_name TEXT NOT NULL, amount REAL NOT NULL, method TEXT NOT NULL, note TEXT, staff_name TEXT NOT NULL, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE purchase_orders (id INTEGER PRIMARY KEY AUTOINCREMENT, po_number TEXT NOT NULL, supplier_id INTEGER NOT NULL, supplier_name TEXT NOT NULL, status TEXT NOT NULL, total_amount REAL NOT NULL, amount_paid REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, received_at TEXT)''');
+    await db.execute('''CREATE TABLE purchase_order_items (id INTEGER PRIMARY KEY AUTOINCREMENT, po_id INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, qty REAL NOT NULL, unit_cost REAL NOT NULL)''');
+    await db.execute('''CREATE TABLE expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, description TEXT NOT NULL, amount REAL NOT NULL, staff_name TEXT NOT NULL, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_name TEXT NOT NULL, actor_role TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE sync_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, operation TEXT NOT NULL, payload_json TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)''');
+
+    await db.insert('staff_users', {'name': 'Babban Admin', 'role': 'admin', 'pin_hash': AmanaMath.hashPin('1234'), 'active': 1, 'created_at': _now()});
+    await db.insert('app_settings', {'key': 'shop_name', 'value': 'AMANA BUSINESS MANAGER'});
+    await db.insert('app_settings', {'key': 'shop_phone', 'value': '0800-000-0000'});
+    await db.insert('app_settings', {'key': 'shop_address', 'value': 'Kasuwar Sabon Gari'});
+    await db.insert('app_settings', {'key': 'sync_url', 'value': ''});
+  }
+
+  Future<void> _logAndQueue(DatabaseExecutor txn, {required String actorName, required String actorRole, required String action, required String details, required String entityType, required String entityId, required String operation, required Map<String, dynamic> payload}) async {
+    final now = _now();
+    await txn.insert('audit_logs', {'actor_name': actorName, 'actor_role': actorRole, 'action': action, 'details': details, 'created_at': now});
+    await txn.insert('sync_outbox', {'entity_type': entityType, 'entity_id': entityId, 'operation': operation, 'payload_json': jsonEncode(payload), 'synced': 0, 'created_at': now});
+  }
+
+  Future<Map<String, String>> getShopSettings() async {
+    final db = await database;
+    return {for (final r in await db.query('app_settings')) r['key'] as String: r['value'] as String};
+  }
+
+  Future<void> saveShopSettings(Map<String, String> values, StaffUser actor) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final e in values.entries) {
+        await txn.insert('app_settings', {'key': e.key, 'value': e.value}, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'UPDATE_SETTINGS', details: 'An sabunta bayanan shago/sync', entityType: 'settings', entityId: 'shop', operation: 'UPSERT', payload: values);
+    });
+  }
+
+  Future<StaffUser?> authenticatePin(String pin) async {
+    final db = await database;
+    final rows = await db.query('staff_users', where: 'pin_hash = ? AND active = 1', whereArgs: [AmanaMath.hashPin(pin)], limit: 1);
+    return rows.isEmpty ? null : StaffUser.fromMap(rows.first);
+  }
+
+  Future<StaffUser?> verifyAdminPin(String pin) async {
+    final db = await database;
+    final rows = await db.query('staff_users', where: 'pin_hash = ? AND role = ? AND active = 1', whereArgs: [AmanaMath.hashPin(pin), 'admin'], limit: 1);
+    return rows.isEmpty ? null : StaffUser.fromMap(rows.first);
+  }
+
+  Future<List<StaffUser>> getStaff() async => (await (await database).query('staff_users', orderBy: 'id ASC')).map(StaffUser.fromMap).toList();
+
+  Future<void> addStaff({required String name, required StaffRole role, required String pin, required StaffUser actor}) async {
+    final db = await database;
+    final pinHash = AmanaMath.hashPin(pin);
+    if ((await db.query('staff_users', where: 'pin_hash = ? AND active = 1', whereArgs: [pinHash])).isNotEmpty) {
+      throw Exception('Wannan PIN ɗin yana hannun wani ma\'aikaci.');
+    }
+    await db.transaction((txn) async {
+      final id = await txn.insert('staff_users', {'name': name.trim(), 'role': role.name, 'pin_hash': pinHash, 'active': 1, 'created_at': _now()});
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_STAFF', details: 'An ƙara ma\'aikaci: $name (${role.label})', entityType: 'staff', entityId: '$id', operation: 'INSERT', payload: {'id': id, 'name': name, 'role': role.name});
+    });
+  }
+
+  Future<void> updateStaffPin({required int staffId, required String newPin, required StaffUser actor}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update('staff_users', {'pin_hash': AmanaMath.hashPin(newPin)}, where: 'id = ?', whereArgs: [staffId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'CHANGE_PIN', details: 'An sauya PIN na ma\'aikaci #$staffId', entityType: 'staff', entityId: '$staffId', operation: 'UPDATE_PIN', payload: {'id': staffId});
+    });
+  }
+
+  Future<void> toggleStaffActive(int staffId, bool active, StaffUser actor) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update('staff_users', {'active': active ? 1 : 0}, where: 'id = ?', whereArgs: [staffId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'TOGGLE_STAFF', details: 'An ${active ? "kunna" : "kashe"} ma\'aikaci #$staffId', entityType: 'staff', entityId: '$staffId', operation: 'UPDATE', payload: {'id': staffId, 'active': active});
+    });
+  }
+
+  Future<List<Product>> getProducts({String query = ''}) async {
+    final db = await database;
+    final q = query.trim();
+    final rows = q.isEmpty ? await db.query('products', orderBy: 'name ASC') : await db.query('products', where: 'name LIKE ? OR sku LIKE ?', whereArgs: ['%$q%', '%$q%'], orderBy: 'name ASC');
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<void> saveProduct(Product product, StaffUser actor) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final now = _now();
+      if (product.id == null) {
+        final id = await txn.insert('products', {'sku': product.sku, 'name': product.name, 'unit': product.unit, 'stock_qty': product.stockQty, 'wac_cost': product.wacCost, 'sell_price': product.sellPrice, 'reorder_level': product.reorderLevel, 'updated_at': now});
+        await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_PRODUCT', details: 'Sabon kaya: ${product.name}', entityType: 'product', entityId: '$id', operation: 'INSERT', payload: product.toMap()..['id'] = id);
+      } else {
+        await txn.update('products', {'sku': product.sku, 'name': product.name, 'unit': product.unit, 'sell_price': product.sellPrice, 'reorder_level': product.reorderLevel, 'updated_at': now}, where: 'id = ?', whereArgs: [product.id]);
+        await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_PRODUCT', details: 'An gyara ${product.name}', entityType: 'product', entityId: '${product.id}', operation: 'UPDATE', payload: product.toMap());
+      }
+    });
+  }
+
+  Future<void> receiveStock({required int productId, required double addedQty, required double purchasePrice, double? newSellPrice, required StaffUser actor}) async {
+    if (addedQty <= 0) throw Exception('Adadin kaya dole ya fi 0');
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('products', where: 'id = ?', whereArgs: [productId]);
+      if (rows.isEmpty) throw Exception('Ba a sami kayan ba');
+      final pObj = Product.fromMap(rows.first);
+      final newWac = AmanaMath.computeWac(currentQty: pObj.stockQty, currentWac: pObj.wacCost, addedQty: addedQty, unitCost: purchasePrice);
+      await txn.update('products', {'stock_qty': pObj.stockQty + addedQty, 'wac_cost': newWac, if (newSellPrice != null && newSellPrice > 0) 'sell_price': newSellPrice, 'updated_at': _now()}, where: 'id = ?', whereArgs: [productId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'RECEIVE_STOCK', details: 'An karɓi $addedQty ${pObj.unit} na ${pObj.name}. Sabon WAC: ${newWac.toStringAsFixed(2)}', entityType: 'product', entityId: '$productId', operation: 'STOCK_RECEIVE', payload: {'product_id': productId, 'added_qty': addedQty, 'new_wac': newWac});
+    });
+  }
+
+  Future<List<Customer>> getCustomers({String query = ''}) async {
+    final db = await database;
+    final q = query.trim();
+    final rows = q.isEmpty ? await db.query('customers', orderBy: 'balance_due DESC, name ASC') : await db.query('customers', where: 'name LIKE ? OR phone LIKE ?', whereArgs: ['%$q%', '%$q%'], orderBy: 'balance_due DESC, name ASC');
+    return rows.map(Customer.fromMap).toList();
+  }
+
+  Future<int> saveCustomer(Customer c, StaffUser actor) async {
+    final db = await database;
+    int id = c.id ?? 0;
+    await db.transaction((txn) async {
+      if (c.id == null) {
+        id = await txn.insert('customers', {'name': c.name.trim(), 'phone': c.phone.trim(), 'address': c.address.trim(), 'balance_due': c.balanceDue, 'created_at': _now()});
+        await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_CUSTOMER', details: 'Sabon kwastoma: ${c.name}', entityType: 'customer', entityId: '$id', operation: 'INSERT', payload: c.toMap()..['id'] = id);
+      }
+    });
+    return id;
+  }
+
+  Future<void> recordDebtPayment({required int customerId, required double amount, required String method, required String note, required StaffUser actor}) async {
+    if (amount <= 0) throw Exception('Kuɗin dole su fi 0');
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('customers', where: 'id = ?', whereArgs: [customerId]);
+      if (rows.isEmpty) throw Exception('Ba a sami kwastoma ba');
+      final cust = Customer.fromMap(rows.first);
+      final nextBal = (cust.balanceDue - amount) < 0 ? 0.0 : (cust.balanceDue - amount);
+      await txn.update('customers', {'balance_due': nextBal}, where: 'id = ?', whereArgs: [customerId]);
+      final payId = await txn.insert('debt_payments', {'customer_id': customerId, 'customer_name': cust.name, 'amount': amount, 'method': method, 'note': note, 'staff_name': actor.name, 'created_at': _now()});
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'DEBT_PAYMENT', details: '${cust.name} ya biya bashi: $amount', entityType: 'debt_payment', entityId: '$payId', operation: 'INSERT', payload: {'customer_id': customerId, 'amount': amount});
+    });
+  }
+
+  Future<List<DebtPaymentRecord>> getDebtPayments() async => (await (await database).query('debt_payments', orderBy: 'id DESC', limit: 100)).map(DebtPaymentRecord.fromMap).toList();
+  Future<List<Supplier>> getSuppliers() async => (await (await database).query('suppliers', orderBy: 'name ASC')).map(Supplier.fromMap).toList();
+
+  Future<int> saveSupplier(Supplier s, StaffUser actor) async {
+    final db = await database;
+    int id = s.id ?? 0;
+    await db.transaction((txn) async {
+      if (s.id == null) {
+        id = await txn.insert('suppliers', {'name': s.name.trim(), 'phone': s.phone.trim(), 'address': s.address.trim(), 'balance_owed': s.balanceOwed, 'created_at': _now()});
+        await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_SUPPLIER', details: 'Sabon Supplier: ${s.name}', entityType: 'supplier', entityId: '$id', operation: 'INSERT', payload: s.toMap()..['id'] = id);
+      }
+    });
+    return id;
+  }
+
+  Future<void> paySupplier({required int supplierId, required double amount, required StaffUser actor}) async {
+    if (amount <= 0) throw Exception('Kuɗin dole su fi 0');
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('suppliers', where: 'id = ?', whereArgs: [supplierId]);
+      if (rows.isEmpty) throw Exception('Ba a sami supplier ba');
+      final sup = Supplier.fromMap(rows.first);
+      final next = (sup.balanceOwed - amount) < 0 ? 0.0 : (sup.balanceOwed - amount);
+      await txn.update('suppliers', {'balance_owed': next}, where: 'id = ?', whereArgs: [supplierId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'PAY_SUPPLIER', details: 'An biya ${sup.name}: $amount', entityType: 'supplier', entityId: '$supplierId', operation: 'PAYMENT', payload: {'supplier_id': supplierId, 'amount': amount});
+    });
+  }
+
+  Future<List<PurchaseOrderRecord>> getPurchaseOrders() async => (await (await database).query('purchase_orders', orderBy: 'id DESC', limit: 100)).map(PurchaseOrderRecord.fromMap).toList();
+
+  Future<void> createPurchaseOrder({required Supplier supplier, required List<CartLine> items, required double amountPaid, required bool receiveNow, required StaffUser actor}) async {
+    if (items.isEmpty) throw Exception('Saka aƙalla kaya guda ɗaya a PO');
+    final db = await database;
+    await db.transaction((txn) async {
+      final now = _now();
+      final totalAmount = items.fold<double>(0, (s, l) => s + (l.qty * l.unitCost));
+      final poNumber = 'PO-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+      final poId = await txn.insert('purchase_orders', {'po_number': poNumber, 'supplier_id': supplier.id, 'supplier_name': supplier.name, 'status': receiveNow ? 'received' : 'pending', 'total_amount': totalAmount, 'amount_paid': amountPaid, 'created_at': now, 'received_at': receiveNow ? now : null});
+      for (final item in items) {
+        await txn.insert('purchase_order_items', {'po_id': poId, 'product_id': item.product.id, 'product_name': item.product.name, 'qty': item.qty, 'unit_cost': item.unitCost});
+      }
+      if (receiveNow) {
+        await _applyPoReceiptTxn(txn, poId, supplier.id!, totalAmount, amountPaid, actor);
+      } else {
+        await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'CREATE_PO', details: 'An buɗe $poNumber', entityType: 'purchase_order', entityId: '$poId', operation: 'INSERT', payload: {'po_number': poNumber});
+      }
+    });
+  }
+
+  Future<void> receivePurchaseOrder(int poId, StaffUser actor) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('purchase_orders', where: 'id = ?', whereArgs: [poId]);
+      if (rows.isEmpty) throw Exception('Ba a sami PO ba');
+      final po = PurchaseOrderRecord.fromMap(rows.first);
+      if (po.status == 'received') throw Exception('An riga an karɓi PO ɗin');
+      await txn.update('purchase_orders', {'status': 'received', 'received_at': _now()}, where: 'id = ?', whereArgs: [poId]);
+      await _applyPoReceiptTxn(txn, poId, po.supplierId, po.totalAmount, po.amountPaid, actor);
+    });
+  }
+
+  Future<void> _applyPoReceiptTxn(Transaction txn, int poId, int supplierId, double totalAmount, double amountPaid, StaffUser actor) async {
+    for (final row in await txn.query('purchase_order_items', where: 'po_id = ?', whereArgs: [poId])) {
+      final prodId = row['product_id'] as int;
+      final qty = (row['qty'] as num).toDouble();
+      final cost = (row['unit_cost'] as num).toDouble();
+      final pRows = await txn.query('products', where: 'id = ?', whereArgs: [prodId]);
+      if (pRows.isNotEmpty) {
+        final prod = Product.fromMap(pRows.first);
+        final newWac = AmanaMath.computeWac(currentQty: prod.stockQty, currentWac: prod.wacCost, addedQty: qty, unitCost: cost);
+        await txn.update('products', {'stock_qty': prod.stockQty + qty, 'wac_cost': newWac, 'updated_at': _now()}, where: 'id = ?', whereArgs: [prodId]);
+      }
+    }
+    final owed = totalAmount - amountPaid;
+    if (owed > 0) await txn.rawUpdate('UPDATE suppliers SET balance_owed = balance_owed + ? WHERE id = ?', [owed, supplierId]);
+    await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'RECEIVE_PO', details: 'An karɓi PO #$poId', entityType: 'purchase_order', entityId: '$poId', operation: 'RECEIVE', payload: {'po_id': poId});
+  }
+
+  Future<({SaleRecord sale, List<SaleItemRecord> items})> checkoutSale({required List<CartLine> cart, required double discount, required double amountPaid, required String paymentMethod, Customer? customer, required StaffUser actor}) async {
+    if (cart.isEmpty) throw Exception('Kwandon sayarwa babu komai');
+    final db = await database;
+    late SaleRecord createdSale;
+    final createdItems = <SaleItemRecord>[];
+    await db.transaction((txn) async {
+      final now = _now();
+      double subtotal = 0, totalCost = 0;
+      for (final line in cart) {
+        final pRows = await txn.query('products', where: 'id = ?', whereArgs: [line.product.id]);
+        if (pRows.isEmpty) throw Exception('Ba a sami ${line.product.name} ba');
+        final latest = Product.fromMap(pRows.first);
+        if (latest.stockQty < line.qty) throw Exception('Kayan "${latest.name}" sun gaza! Akwai ${latest.stockQty} kawai.');
+        subtotal += line.qty * line.unitPrice;
+        totalCost += line.qty * latest.wacCost;
+      }
+      final total = (subtotal - discount) < 0 ? 0.0 : (subtotal - discount);
+      final paid = amountPaid > total ? total : amountPaid;
+      final balanceAdded = (total - paid) > 0.001 ? (total - paid) : 0.0;
+      if (balanceAdded > 0 && customer == null) throw Exception('Dole ne a zaɓi Kwastoma idan akwai bashi!');
+      final receiptNo = 'AMN-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
+      final saleId = await txn.insert('sales', {'receipt_no': receiptNo, 'customer_id': customer?.id, 'customer_name': customer?.name ?? 'Walk-in', 'staff_id': actor.id, 'staff_name': actor.name, 'payment_method': paymentMethod, 'subtotal': subtotal, 'discount': discount, 'total': total, 'amount_paid': paid, 'balance_added': balanceAdded, 'total_cost': totalCost, 'status': 'completed', 'refunded_by': null, 'created_at': now});
+      for (final line in cart) {
+        final latest = Product.fromMap((await txn.query('products', where: 'id = ?', whereArgs: [line.product.id])).first);
+        await txn.update('products', {'stock_qty': latest.stockQty - line.qty, 'updated_at': now}, where: 'id = ?', whereArgs: [latest.id]);
+        final m = {'sale_id': saleId, 'product_id': latest.id!, 'product_name': latest.name, 'qty': line.qty, 'unit_price': line.unitPrice, 'unit_cost': latest.wacCost};
+        final itemId = await txn.insert('sale_items', m);
+        createdItems.add(SaleItemRecord.fromMap({...m, 'id': itemId}));
+      }
+      if (balanceAdded > 0 && customer?.id != null) {
+        await txn.rawUpdate('UPDATE customers SET balance_due = balance_due + ? WHERE id = ?', [balanceAdded, customer!.id]);
+      }
+      createdSale = SaleRecord(id: saleId, receiptNo: receiptNo, customerId: customer?.id, customerName: customer?.name ?? 'Walk-in', staffId: actor.id, staffName: actor.name, paymentMethod: paymentMethod, subtotal: subtotal, discount: discount, total: total, amountPaid: paid, balanceAdded: balanceAdded, totalCost: totalCost, status: 'completed', createdAt: now);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'SALE', details: 'Ciniki $receiptNo: $total', entityType: 'sale', entityId: '$saleId', operation: 'INSERT', payload: {'receipt_no': receiptNo, 'total': total});
+    });
+    return (sale: createdSale, items: createdItems);
+  }
+
+  Future<List<SaleRecord>> getSales() async => (await (await database).query('sales', orderBy: 'id DESC', limit: 100)).map(SaleRecord.fromMap).toList();
+  Future<List<SaleItemRecord>> getSaleItems(int saleId) async => (await (await database).query('sale_items', where: 'sale_id = ?', whereArgs: [saleId])).map(SaleItemRecord.fromMap).toList();
+
+  Future<void> refundSale({required int saleId, required StaffUser adminApprover}) async {
+    if (adminApprover.role != StaffRole.admin) throw Exception('Admin kaɗai zai iya amincewa da Refund!');
+    final db = await database;
+    await db.transaction((txn) async {
+      final rows = await txn.query('sales', where: 'id = ?', whereArgs: [saleId]);
+      if (rows.isEmpty) throw Exception('Ba a sami cinikin ba');
+      final sale = SaleRecord.fromMap(rows.first);
+      if (sale.status == 'refunded') throw Exception('An riga an mayar da cinikin');
+      for (final row in await txn.query('sale_items', where: 'sale_id = ?', whereArgs: [saleId])) {
+        await txn.rawUpdate('UPDATE products SET stock_qty = stock_qty + ?, updated_at = ? WHERE id = ?', [(row['qty'] as num).toDouble(), _now(), row['product_id'] as int]);
+      }
+      if (sale.balanceAdded > 0 && sale.customerId != null) {
+        final cRows = await txn.query('customers', where: 'id = ?', whereArgs: [sale.customerId]);
+        if (cRows.isNotEmpty) {
+          final cur = (cRows.first['balance_due'] as num).toDouble();
+          await txn.update('customers', {'balance_due': (cur - sale.balanceAdded) < 0 ? 0.0 : (cur - sale.balanceAdded)}, where: 'id = ?', whereArgs: [sale.customerId]);
+        }
+      }
+      await txn.update('sales', {'status': 'refunded', 'refunded_by': adminApprover.name}, where: 'id = ?', whereArgs: [saleId]);
+      await _logAndQueue(txn, actorName: adminApprover.name, actorRole: adminApprover.role.label, action: 'REFUND_SALE', details: 'Admin ya soke ${sale.receiptNo}', entityType: 'sale', entityId: '$saleId', operation: 'REFUND', payload: {'sale_id': saleId});
+    });
+  }
+
+  Future<List<ExpenseRecord>> getExpenses() async => (await (await database).query('expenses', orderBy: 'id DESC', limit: 100)).map(ExpenseRecord.fromMap).toList();
+
+  Future<void> addExpense({required String category, required String description, required double amount, required StaffUser actor}) async {
+    if (amount <= 0) throw Exception('Kuɗin kashewa dole su fi 0');
+    final db = await database;
+    await db.transaction((txn) async {
+      final id = await txn.insert('expenses', {'category': category, 'description': description.trim(), 'amount': amount, 'staff_name': actor.name, 'created_at': _now()});
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_EXPENSE', details: 'Kashe kuɗi ($category): $amount', entityType: 'expense', entityId: '$id', operation: 'INSERT', payload: {'category': category, 'amount': amount});
+    });
+  }
+
+  Future<DashboardSummary> getDashboardSummary() async {
+    final db = await database;
+    final today = '${_todayPrefix()}%';
+    final sRow = await db.rawQuery("SELECT COALESCE(SUM(total),0) AS s, COALESCE(SUM(total_cost),0) AS c FROM sales WHERE status='completed' AND created_at LIKE ?", [today]);
+    final eRow = await db.rawQuery('SELECT COALESCE(SUM(amount),0) AS e FROM expenses WHERE created_at LIKE ?', [today]);
+    final rRow = await db.rawQuery('SELECT COALESCE(SUM(balance_due),0) AS r FROM customers');
+    final pRow = await db.rawQuery('SELECT COALESCE(SUM(balance_owed),0) AS p FROM suppliers');
+    final lRow = await db.rawQuery('SELECT COUNT(*) AS cnt FROM products WHERE stock_qty <= reorder_level');
+    final yRow = await db.rawQuery('SELECT COUNT(*) AS cnt FROM sync_outbox WHERE synced = 0');
+    final tSales = (sRow.first['s'] as num).toDouble();
+    final tCost = (sRow.first['c'] as num).toDouble();
+    return DashboardSummary(todaySales: tSales, todayProfit: tSales - tCost, todayExpenses: (eRow.first['e'] as num).toDouble(), totalReceivables: (rRow.first['r'] as num).toDouble(), totalPayables: (pRow.first['p'] as num).toDouble(), lowStockCount: (lRow.first['cnt'] as num).toInt(), pendingSyncCount: (yRow.first['cnt'] as num).toInt());
+  }
+
+  Future<List<AuditLogRecord>> getAuditLogs() async => (await (await database).query('audit_logs', orderBy: 'id DESC', limit: 150)).map(AuditLogRecord.fromMap).toList();
+  Future<List<SyncOutboxRecord>> getOutbox({bool onlyPending = false}) async {
+    final db = await database;
+    final rows = onlyPending ? await db.query('sync_outbox', where: 'synced = 0', orderBy: 'id ASC') : await db.query('sync_outbox', orderBy: 'id DESC', limit: 100);
+    return rows.map(SyncOutboxRecord.fromMap).toList();
+  }
+
+  Future<int> runCloudSync(StaffUser actor) async {
+    final db = await database;
+    final settings = await getShopSettings();
+    final syncUrl = (settings['sync_url'] ?? '').trim();
+    final pending = await getOutbox(onlyPending: true);
+    if (pending.isEmpty) return 0;
+    if (syncUrl.isEmpty) throw Exception('Ba a saka Sync Server URL ba.');
+    final client = HttpClient();
+    try {
+      final req = await client.postUrl(Uri.parse(syncUrl));
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({'exported_at': _now(), 'shop_name': settings['shop_name'] ?? 'AMANA', 'events': pending.map((e) => {'id': e.id, 'entity_type': e.entityType, 'operation': e.operation, 'payload': jsonDecode(e.payloadJson)}).toList()}));
+      final res = await req.close();
+      if (res.statusCode < 200 || res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
+      await db.transaction((txn) async {
+        for (final item in pending) {
+          await txn.update('sync_outbox', {'synced': 1}, where: 'id = ?', whereArgs: [item.id]);
+        }
+      });
+      return pending.length;
+    } finally {
+      client.close();
+    }
+  }
+
+  static const _tables = ['staff_users', 'products', 'customers', 'suppliers', 'sales', 'sale_items', 'debt_payments', 'purchase_orders', 'purchase_order_items', 'expenses', 'audit_logs', 'sync_outbox', 'app_settings'];
+
+  Future<String> exportBackupJson() async {
+    final db = await database;
+    final data = <String, dynamic>{'app': 'AMANA_BUSINESS_MANAGER', 'version': 1, 'exported_at': _now()};
+    for (final t in _tables) {
+      data[t] = await db.query(t);
+    }
+    return jsonEncode(data);
+  }
+
+  Future<File> saveLocalBackupFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final bDir = Directory(p.join(dir.path, 'amana_backups'));
+    if (!await bDir.exists()) await bDir.create(recursive: true);
+    final stamp = DateTime.now().toIso8601String().replaceAll(':', '-').substring(0, 19);
+    return File(p.join(bDir.path, 'amana_backup_$stamp.json')).writeAsString(await exportBackupJson());
+  }
+
+  Future<List<File>> listLocalBackups() async {
+    final dir = await getApplicationDocumentsDirectory();
+    final bDir = Directory(p.join(dir.path, 'amana_backups'));
+    if (!await bDir.exists()) return [];
+    final files = bDir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')).toList();
+    files.sort((a, b) => b.path.compareTo(a.path));
+    return files;
+  }
+
+  Future<void> restoreBackupJson(String jsonStr) async {
+    final decoded = jsonDecode(jsonStr);
+    if (decoded is! Map<String, dynamic> || decoded['app'] != 'AMANA_BUSINESS_MANAGER') throw Exception('Wannan ba sahihin Backup ba ne!');
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final t in _tables) {
+        await txn.delete(t);
+        final rows = decoded[t];
+        if (rows is List) {
+          for (final r in rows) {
+            if (r is Map<String, dynamic>) await txn.insert(t, r);
+          }
+        }
+      }
+    });
+  }
+}
+
+enum ReceiptPaper { thermal80, thermal58, a4 }
+
+class ReceiptService {
+  static String _money(double v) => 'NGN ${NumberFormat('#,##0.00').format(v)}';
+
+  static Future<Uint8List> buildReceiptPdf({required ReceiptPaper paper, required Map<String, String> shop, required SaleRecord sale, required List<SaleItemRecord> items}) async {
+    final doc = pw.Document();
+    final format = switch (paper) { ReceiptPaper.thermal80 => PdfPageFormat.roll80, ReceiptPaper.thermal58 => PdfPageFormat.roll57, ReceiptPaper.a4 => PdfPageFormat.a4 };
+    final isThermal = paper != ReceiptPaper.a4;
+    final baseSize = paper == ReceiptPaper.thermal58 ? 8.0 : (isThermal ? 9.5 : 11.0);
+    final titleSize = paper == ReceiptPaper.thermal58 ? 11.0 : (isThermal ? 13.0 : 18.0);
+    final dateStr = sale.createdAt.length >= 16 ? sale.createdAt.substring(0, 16).replaceAll('T', ' ') : sale.createdAt;
+    doc.addPage(pw.Page(
+      pageFormat: format,
+      margin: isThermal ? const pw.EdgeInsets.all(8) : const pw.EdgeInsets.all(28),
+      build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+        pw.Center(child: pw.Text(shop['shop_name'] ?? 'AMANA BUSINESS MANAGER', style: pw.TextStyle(fontSize: titleSize, fontWeight: pw.FontWeight.bold))),
+        pw.Center(child: pw.Text(shop['shop_address'] ?? '', style: pw.TextStyle(fontSize: baseSize - 1))),
+        pw.Center(child: pw.Text('Tel: ${shop['shop_phone'] ?? ''}', style: pw.TextStyle(fontSize: baseSize - 1))),
+        pw.SizedBox(height: 6),
+        pw.Divider(thickness: 0.8),
+        pw.Text('Receipt: ${sale.receiptNo}', style: pw.TextStyle(fontSize: baseSize, fontWeight: pw.FontWeight.bold)),
+        pw.Text('Date: $dateStr', style: pw.TextStyle(fontSize: baseSize)),
+        pw.Text('Customer: ${sale.customerName} | ${sale.paymentMethod}', style: pw.TextStyle(fontSize: baseSize)),
+        if (sale.status == 'refunded') pw.Text('*** REFUNDED (${sale.refundedBy ?? ''}) ***', style: pw.TextStyle(fontSize: baseSize, fontWeight: pw.FontWeight.bold)),
+        pw.Divider(thickness: 0.8),
+        ...items.map((it) => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2), child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Expanded(child: pw.Text('${it.productName}\n  ${it.qty} x ${_money(it.unitPrice)}', style: pw.TextStyle(fontSize: baseSize))),
+          pw.Text(_money(it.qty * it.unitPrice), style: pw.TextStyle(fontSize: baseSize)),
+        ]))),
+        pw.Divider(thickness: 0.8),
+        _row('Subtotal', _money(sale.subtotal), baseSize, false),
+        if (sale.discount > 0) _row('Discount', '-${_money(sale.discount)}', baseSize, false),
+        _row('TOTAL', _money(sale.total), baseSize + 1, true),
+        _row('Paid', _money(sale.amountPaid), baseSize, false),
+        if (sale.balanceAdded > 0) _row('Debt Added', _money(sale.balanceAdded), baseSize, true),
+        pw.SizedBox(height: 10),
+        pw.Center(child: pw.Text('Mun gode da kasuwanci!', style: pw.TextStyle(fontSize: baseSize))),
+      ]),
+    ));
+    return doc.save();
+  }
+
+  static pw.Widget _row(String l, String v, double size, bool bold) {
+    final s = pw.TextStyle(fontSize: size, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal);
+    return pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [pw.Text(l, style: s), pw.Text(v, style: s)]);
+  }
+
+  static Future<void> printReceipt({required ReceiptPaper paper, required Map<String, String> shop, required SaleRecord sale, required List<SaleItemRecord> items}) async {
+    await Printing.layoutPdf(name: '${sale.receiptNo}.pdf', onLayout: (_) => buildReceiptPdf(paper: paper, shop: shop, sale: sale, items: items));
+  }
+
+  static Future<void> shareReceipt({required ReceiptPaper paper, required Map<String, String> shop, required SaleRecord sale, required List<SaleItemRecord> items}) async {
+    await Printing.sharePdf(bytes: await buildReceiptPdf(paper: paper, shop: shop, sale: sale, items: items), filename: '${sale.receiptNo}.pdf');
+  }
+}
