@@ -564,6 +564,7 @@ class AmanaDb {
 
   Future<({PurchaseOrderRecord po, List<PurchaseOrderItemRecord> items})> createPurchaseOrder({
     Supplier? supplier,
+    String? supplierName,
     required List<CartLine> items,
     required double amountPaid,
     required bool receiveNow,
@@ -581,8 +582,19 @@ class AmanaDb {
       final poNumber = (invoiceNo != null && invoiceNo.trim().isNotEmpty)
           ? invoiceNo.trim()
           : 'PINV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-      final supId = supplier?.id ?? 0;
-      final supName = supplier?.name ?? 'Cash / Walk-in';
+
+      int supId = supplier?.id ?? 0;
+      String supName = supplier?.name ?? (supplierName?.trim().isNotEmpty == true ? supplierName!.trim() : 'Cash / Walk-in');
+      if (supId == 0 && supName != 'Cash / Walk-in') {
+        final existingSup = await txn.query('suppliers', where: 'LOWER(name) = ?', whereArgs: [supName.toLowerCase()], limit: 1);
+        if (existingSup.isNotEmpty) {
+          supId = existingSup.first['id'] as int;
+          supName = existingSup.first['name'] as String;
+        } else {
+          supId = await txn.insert('suppliers', {'name': supName, 'phone': '', 'address': '', 'balance_owed': 0.0, 'created_at': when});
+        }
+      }
+
       final poId = await txn.insert('purchase_orders', {
         'po_number': poNumber,
         'supplier_id': supId,
@@ -593,11 +605,31 @@ class AmanaDb {
         'created_at': when,
         'received_at': receiveNow ? when : null,
       });
+
       for (final item in items) {
-        final m = {'po_id': poId, 'product_id': item.product.id!, 'product_name': item.product.name, 'qty': item.qty, 'unit_cost': item.unitCost};
+        int prodId = item.product.id ?? 0;
+        if (prodId == 0) {
+          final existingProd = await txn.query('products', where: 'LOWER(name) = ?', whereArgs: [item.product.name.trim().toLowerCase()], limit: 1);
+          if (existingProd.isNotEmpty) {
+            prodId = existingProd.first['id'] as int;
+          } else {
+            prodId = await txn.insert('products', {
+              'sku': 'SKU-${DateTime.now().millisecondsSinceEpoch % 100000}',
+              'name': item.product.name.trim(),
+              'unit': 'pcs',
+              'stock_qty': 0.0,
+              'wac_cost': item.unitCost,
+              'sell_price': item.unitPrice > 0 ? item.unitPrice : item.unitCost,
+              'reorder_level': 5.0,
+              'updated_at': when,
+            });
+          }
+        }
+        final m = {'po_id': poId, 'product_id': prodId, 'product_name': item.product.name.trim(), 'qty': item.qty, 'unit_cost': item.unitCost};
         final itemId = await txn.insert('purchase_order_items', m);
         createdItems.add(PurchaseOrderItemRecord.fromMap({...m, 'id': itemId}));
       }
+
       if (receiveNow) {
         await _applyPoReceiptTxn(txn, poId, supId, totalAmount, amountPaid, when, actor);
       } else {
@@ -626,6 +658,7 @@ class AmanaDb {
       final prodId = row['product_id'] as int;
       final qty = (row['qty'] as num).toDouble();
       final cost = (row['unit_cost'] as num).toDouble();
+      if (prodId <= 0) continue;
       final pRows = await txn.query('products', where: 'id = ?', whereArgs: [prodId]);
       if (pRows.isNotEmpty) {
         final prod = Product.fromMap(pRows.first);
@@ -646,6 +679,7 @@ class AmanaDb {
     required double amountPaid,
     required String paymentMethod,
     Customer? customer,
+    String? clientName,
     DateTime? saleDate,
     String? invoiceNo,
     required StaffUser actor,
@@ -657,34 +691,81 @@ class AmanaDb {
     await db.transaction((txn) async {
       final when = (saleDate ?? DateTime.now()).toIso8601String();
       double subtotal = 0, totalCost = 0;
+
       for (final line in cart) {
-        final pRows = await txn.query('products', where: 'id = ?', whereArgs: [line.product.id]);
-        if (pRows.isEmpty) throw Exception('Ba a sami ${line.product.name} ba');
-        final latest = Product.fromMap(pRows.first);
-        if (latest.stockQty < line.qty) throw Exception('Kayan "${latest.name}" sun gaza! Akwai ${latest.stockQty} kawai.');
+        final prodId = line.product.id ?? 0;
+        if (prodId > 0) {
+          final pRows = await txn.query('products', where: 'id = ?', whereArgs: [prodId]);
+          if (pRows.isEmpty) throw Exception('Ba a sami ${line.product.name} ba');
+          final latest = Product.fromMap(pRows.first);
+          if (latest.stockQty < line.qty) throw Exception('Kayan "${latest.name}" sun gaza! Akwai ${latest.stockQty} kawai.');
+          totalCost += line.qty * latest.wacCost;
+        }
         subtotal += line.qty * line.unitPrice;
-        totalCost += line.qty * latest.wacCost;
       }
+
       final total = (subtotal - discount) < 0 ? 0.0 : (subtotal - discount);
       final paid = amountPaid > total ? total : amountPaid;
       final balanceAdded = (total - paid) > 0.001 ? (total - paid) : 0.0;
-      if (balanceAdded > 0 && customer == null) throw Exception('Dole ne a zaɓi Kwastoma idan akwai bashi!');
+
+      int? custId = customer?.id;
+      String custName = customer?.name ?? (clientName?.trim().isNotEmpty == true ? clientName!.trim() : 'Walk-in');
+      if (custId == null && custName != 'Walk-in') {
+        final existingCust = await txn.query('customers', where: 'LOWER(name) = ?', whereArgs: [custName.toLowerCase()], limit: 1);
+        if (existingCust.isNotEmpty) {
+          custId = existingCust.first['id'] as int;
+          custName = existingCust.first['name'] as String;
+        } else if (balanceAdded > 0) {
+          custId = await txn.insert('customers', {'name': custName, 'phone': '', 'address': '', 'balance_due': 0.0, 'created_at': when});
+        }
+      }
+      if (balanceAdded > 0 && custId == null) {
+        throw Exception('Rubuta sunan Client ko zaɓi Client idan akwai bashi!');
+      }
+
       final receiptNo = (invoiceNo != null && invoiceNo.trim().isNotEmpty)
           ? invoiceNo.trim()
           : 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
-      final saleId = await txn.insert('sales', {'receipt_no': receiptNo, 'customer_id': customer?.id, 'customer_name': customer?.name ?? 'Walk-in', 'staff_id': actor.id, 'staff_name': actor.name, 'payment_method': paymentMethod, 'subtotal': subtotal, 'discount': discount, 'total': total, 'amount_paid': paid, 'balance_added': balanceAdded, 'total_cost': totalCost, 'status': 'completed', 'refunded_by': null, 'created_at': when});
+
+      final saleId = await txn.insert('sales', {
+        'receipt_no': receiptNo,
+        'customer_id': custId,
+        'customer_name': custName,
+        'staff_id': actor.id,
+        'staff_name': actor.name,
+        'payment_method': paymentMethod,
+        'subtotal': subtotal,
+        'discount': discount,
+        'total': total,
+        'amount_paid': paid,
+        'balance_added': balanceAdded,
+        'total_cost': totalCost,
+        'status': 'completed',
+        'refunded_by': null,
+        'created_at': when,
+      });
+
       for (final line in cart) {
-        final latest = Product.fromMap((await txn.query('products', where: 'id = ?', whereArgs: [line.product.id])).first);
-        await txn.update('products', {'stock_qty': latest.stockQty - line.qty, 'updated_at': when}, where: 'id = ?', whereArgs: [latest.id]);
-        final m = {'sale_id': saleId, 'product_id': latest.id!, 'product_name': latest.name, 'qty': line.qty, 'unit_price': line.unitPrice, 'unit_cost': latest.wacCost};
+        final prodId = line.product.id ?? 0;
+        double unitCost = 0;
+        String prodName = line.product.name.trim();
+        if (prodId > 0) {
+          final latest = Product.fromMap((await txn.query('products', where: 'id = ?', whereArgs: [prodId])).first);
+          await txn.update('products', {'stock_qty': latest.stockQty - line.qty, 'updated_at': when}, where: 'id = ?', whereArgs: [latest.id]);
+          unitCost = latest.wacCost;
+          prodName = latest.name;
+        }
+        final m = {'sale_id': saleId, 'product_id': prodId, 'product_name': prodName, 'qty': line.qty, 'unit_price': line.unitPrice, 'unit_cost': unitCost};
         final itemId = await txn.insert('sale_items', m);
         createdItems.add(SaleItemRecord.fromMap({...m, 'id': itemId}));
       }
-      if (balanceAdded > 0 && customer?.id != null) {
-        await txn.rawUpdate('UPDATE customers SET balance_due = balance_due + ? WHERE id = ?', [balanceAdded, customer!.id]);
+
+      if (balanceAdded > 0 && custId != null) {
+        await txn.rawUpdate('UPDATE customers SET balance_due = balance_due + ? WHERE id = ?', [balanceAdded, custId]);
       }
-      createdSale = SaleRecord(id: saleId, receiptNo: receiptNo, customerId: customer?.id, customerName: customer?.name ?? 'Walk-in', staffId: actor.id, staffName: actor.name, paymentMethod: paymentMethod, subtotal: subtotal, discount: discount, total: total, amountPaid: paid, balanceAdded: balanceAdded, totalCost: totalCost, status: 'completed', createdAt: when);
-      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'SALE', details: 'Ciniki $receiptNo: $total', entityType: 'sale', entityId: '$saleId', operation: 'INSERT', payload: {'receipt_no': receiptNo, 'total': total});
+
+      createdSale = SaleRecord(id: saleId, receiptNo: receiptNo, customerId: custId, customerName: custName, staffId: actor.id, staffName: actor.name, paymentMethod: paymentMethod, subtotal: subtotal, discount: discount, total: total, amountPaid: paid, balanceAdded: balanceAdded, totalCost: totalCost, status: 'completed', createdAt: when);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'SALE', details: 'Ciniki $receiptNo ($custName): $total', entityType: 'sale', entityId: '$saleId', operation: 'INSERT', payload: {'receipt_no': receiptNo, 'total': total});
     });
     return (sale: createdSale, items: createdItems);
   }
@@ -716,7 +797,10 @@ class AmanaDb {
       final sale = SaleRecord.fromMap(rows.first);
       if (sale.status == 'refunded') throw Exception('An riga an mayar da cinikin');
       for (final row in await txn.query('sale_items', where: 'sale_id = ?', whereArgs: [saleId])) {
-        await txn.rawUpdate('UPDATE products SET stock_qty = stock_qty + ?, updated_at = ? WHERE id = ?', [(row['qty'] as num).toDouble(), _now(), row['product_id'] as int]);
+        final pid = row['product_id'] as int;
+        if (pid > 0) {
+          await txn.rawUpdate('UPDATE products SET stock_qty = stock_qty + ?, updated_at = ? WHERE id = ?', [(row['qty'] as num).toDouble(), _now(), pid]);
+        }
       }
       if (sale.balanceAdded > 0 && sale.customerId != null) {
         final cRows = await txn.query('customers', where: 'id = ?', whereArgs: [sale.customerId]);
@@ -885,13 +969,7 @@ class ReceiptService {
         ] else ...[
           pw.Table(
             border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
-            columnWidths: const {
-              0: pw.FlexColumnWidth(0.9),
-              1: pw.FlexColumnWidth(4.0),
-              2: pw.FlexColumnWidth(1.3),
-              3: pw.FlexColumnWidth(2.2),
-              4: pw.FlexColumnWidth(2.4),
-            },
+            columnWidths: const {0: pw.FlexColumnWidth(0.9), 1: pw.FlexColumnWidth(4.0), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(2.2), 4: pw.FlexColumnWidth(2.4)},
             children: [
               pw.TableRow(
                 decoration: const pw.BoxDecoration(color: PdfColors.grey200),
@@ -969,13 +1047,7 @@ class ReceiptService {
         ] else ...[
           pw.Table(
             border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
-            columnWidths: const {
-              0: pw.FlexColumnWidth(0.9),
-              1: pw.FlexColumnWidth(4.0),
-              2: pw.FlexColumnWidth(1.3),
-              3: pw.FlexColumnWidth(2.2),
-              4: pw.FlexColumnWidth(2.4),
-            },
+            columnWidths: const {0: pw.FlexColumnWidth(0.9), 1: pw.FlexColumnWidth(4.0), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(2.2), 4: pw.FlexColumnWidth(2.4)},
             children: [
               pw.TableRow(
                 decoration: const pw.BoxDecoration(color: PdfColors.grey200),
