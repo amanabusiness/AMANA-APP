@@ -11,6 +11,8 @@ import 'package:printing/printing.dart';
 import 'package:sqflite/sqflite.dart';
 
 String fmtMoney(double amount) => '₦${NumberFormat('#,##0.00').format(amount)}';
+String fmtPlainMoney(double amount) => NumberFormat('#,##0.00').format(amount);
+String fmtQty(double q) => q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(2);
 double parseNum(String s) => double.tryParse(s.trim().replaceAll(',', '')) ?? 0.0;
 
 class AmanaMath {
@@ -557,9 +559,7 @@ class AmanaDb {
 
   Future<List<PurchaseOrderItemRecord>> getPurchaseOrderItems(int poId) async {
     final db = await database;
-    return (await db.query('purchase_order_items', where: 'po_id = ?', whereArgs: [poId]))
-        .map(PurchaseOrderItemRecord.fromMap)
-        .toList();
+    return (await db.query('purchase_order_items', where: 'po_id = ?', whereArgs: [poId])).map(PurchaseOrderItemRecord.fromMap).toList();
   }
 
   Future<({PurchaseOrderRecord po, List<PurchaseOrderItemRecord> items})> createPurchaseOrder({
@@ -594,13 +594,7 @@ class AmanaDb {
         'received_at': receiveNow ? when : null,
       });
       for (final item in items) {
-        final m = {
-          'po_id': poId,
-          'product_id': item.product.id!,
-          'product_name': item.product.name,
-          'qty': item.qty,
-          'unit_cost': item.unitCost,
-        };
+        final m = {'po_id': poId, 'product_id': item.product.id!, 'product_name': item.product.name, 'qty': item.qty, 'unit_cost': item.unitCost};
         final itemId = await txn.insert('purchase_order_items', m);
         createdItems.add(PurchaseOrderItemRecord.fromMap({...m, 'id': itemId}));
       }
@@ -609,16 +603,7 @@ class AmanaDb {
       } else {
         await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'CREATE_PO', details: 'An buɗe $poNumber ($supName)', entityType: 'purchase_order', entityId: '$poId', operation: 'INSERT', payload: {'po_number': poNumber, 'total': totalAmount});
       }
-      createdPo = PurchaseOrderRecord(
-        id: poId,
-        poNumber: poNumber,
-        supplierId: supId,
-        supplierName: supName,
-        status: receiveNow ? 'received' : 'pending',
-        totalAmount: totalAmount,
-        amountPaid: amountPaid,
-        createdAt: when,
-      );
+      createdPo = PurchaseOrderRecord(id: poId, poNumber: poNumber, supplierId: supId, supplierName: supName, status: receiveNow ? 'received' : 'pending', totalAmount: totalAmount, amountPaid: amountPaid, createdAt: when);
     });
     return (po: createdPo, items: createdItems);
   }
@@ -652,7 +637,7 @@ class AmanaDb {
     if (owed > 0 && supplierId > 0) {
       await txn.rawUpdate('UPDATE suppliers SET balance_owed = balance_owed + ? WHERE id = ?', [owed, supplierId]);
     }
-    await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'RECEIVE_PO', details: 'An karɓi Purchase #$poId (Jimilla: $totalAmount)', entityType: 'purchase_order', entityId: '$poId', operation: 'RECEIVE', payload: {'po_id': poId, 'total': totalAmount});
+    await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'RECEIVE_PO', details: 'An karɓi Purchase #$poId', entityType: 'purchase_order', entityId: '$poId', operation: 'RECEIVE', payload: {'po_id': poId, 'total': totalAmount});
   }
 
   Future<({SaleRecord sale, List<SaleItemRecord> items})> checkoutSale({
@@ -852,12 +837,20 @@ enum ReceiptPaper { thermal80, thermal58, a4 }
 
 class ReceiptService {
   static String _money(double v) => 'NGN ${NumberFormat('#,##0.00').format(v)}';
+  static String _num(double v) => NumberFormat('#,##0.00').format(v);
+
+  static pw.Widget _cell(String text, double size, {bool bold = false, pw.TextAlign align = pw.TextAlign.left}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.all(4),
+      child: pw.Text(text, textAlign: align, style: pw.TextStyle(fontSize: size, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+    );
+  }
 
   static Future<Uint8List> buildReceiptPdf({required ReceiptPaper paper, required Map<String, String> shop, required SaleRecord sale, required List<SaleItemRecord> items}) async {
     final doc = pw.Document();
     final format = switch (paper) { ReceiptPaper.thermal80 => PdfPageFormat.roll80, ReceiptPaper.thermal58 => PdfPageFormat.roll57, ReceiptPaper.a4 => PdfPageFormat.a4 };
     final isThermal = paper != ReceiptPaper.a4;
-    final baseSize = paper == ReceiptPaper.thermal58 ? 8.0 : (isThermal ? 9.5 : 11.0);
+    final baseSize = paper == ReceiptPaper.thermal58 ? 8.0 : (isThermal ? 9.5 : 10.5);
     final titleSize = paper == ReceiptPaper.thermal58 ? 11.0 : (isThermal ? 13.0 : 18.0);
     final dateStr = sale.createdAt.length >= 16 ? sale.createdAt.substring(0, 16).replaceAll('T', ' ') : sale.createdAt;
     doc.addPage(pw.Page(
@@ -874,15 +867,60 @@ class ReceiptService {
         pw.Text('Date: $dateStr', style: pw.TextStyle(fontSize: baseSize)),
         pw.Text('Client: ${sale.customerName} | ${sale.paymentMethod}', style: pw.TextStyle(fontSize: baseSize)),
         if (sale.status == 'refunded') pw.Text('*** REFUNDED (${sale.refundedBy ?? ''}) ***', style: pw.TextStyle(fontSize: baseSize, fontWeight: pw.FontWeight.bold)),
-        pw.Divider(thickness: 0.8),
-        ...items.map((it) => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2), child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Expanded(child: pw.Text('${it.productName}\n  ${it.qty} x ${_money(it.unitPrice)}', style: pw.TextStyle(fontSize: baseSize))),
-          pw.Text(_money(it.qty * it.unitPrice), style: pw.TextStyle(fontSize: baseSize)),
-        ]))),
-        pw.Divider(thickness: 0.8),
+        pw.SizedBox(height: 6),
+        if (isThermal) ...[
+          pw.Divider(thickness: 0.8),
+          ...items.asMap().entries.map((e) {
+            final idx = e.key + 1;
+            final it = e.value;
+            return pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 2),
+              child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+                pw.Expanded(child: pw.Text('$idx. ${it.productName}\n   ${fmtQty(it.qty)} x ${_num(it.unitPrice)}', style: pw.TextStyle(fontSize: baseSize))),
+                pw.Text(_num(it.qty * it.unitPrice), style: pw.TextStyle(fontSize: baseSize)),
+              ]),
+            );
+          }),
+          pw.Divider(thickness: 0.8),
+        ] else ...[
+          pw.Table(
+            border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
+            columnWidths: const {
+              0: pw.FlexColumnWidth(0.9),
+              1: pw.FlexColumnWidth(4.0),
+              2: pw.FlexColumnWidth(1.3),
+              3: pw.FlexColumnWidth(2.2),
+              4: pw.FlexColumnWidth(2.4),
+            },
+            children: [
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                children: [
+                  _cell('S/N', baseSize, bold: true, align: pw.TextAlign.center),
+                  _cell('Item', baseSize, bold: true),
+                  _cell('Qty', baseSize, bold: true, align: pw.TextAlign.center),
+                  _cell('Price', baseSize, bold: true, align: pw.TextAlign.right),
+                  _cell('Total', baseSize, bold: true, align: pw.TextAlign.right),
+                ],
+              ),
+              ...items.asMap().entries.map((e) {
+                final idx = e.key + 1;
+                final it = e.value;
+                return pw.TableRow(children: [
+                  _cell('$idx', baseSize, align: pw.TextAlign.center),
+                  _cell(it.productName, baseSize),
+                  _cell(fmtQty(it.qty), baseSize, align: pw.TextAlign.center),
+                  _cell(_num(it.unitPrice), baseSize, align: pw.TextAlign.right),
+                  _cell(_num(it.qty * it.unitPrice), baseSize, align: pw.TextAlign.right),
+                ]);
+              }),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+        ],
         _row('Subtotal', _money(sale.subtotal), baseSize, false),
         if (sale.discount > 0) _row('Discount', '-${_money(sale.discount)}', baseSize, false),
-        _row('TOTAL', _money(sale.total), baseSize + 1, true),
+        _row('TOTAL AMOUNT', _money(sale.total), baseSize + 1, true),
         _row('Paid', _money(sale.amountPaid), baseSize, false),
         if (sale.balanceAdded > 0) _row('Debt Added', _money(sale.balanceAdded), baseSize, true),
         pw.SizedBox(height: 10),
@@ -896,7 +934,7 @@ class ReceiptService {
     final doc = pw.Document();
     final format = switch (paper) { ReceiptPaper.thermal80 => PdfPageFormat.roll80, ReceiptPaper.thermal58 => PdfPageFormat.roll57, ReceiptPaper.a4 => PdfPageFormat.a4 };
     final isThermal = paper != ReceiptPaper.a4;
-    final baseSize = paper == ReceiptPaper.thermal58 ? 8.0 : (isThermal ? 9.5 : 11.0);
+    final baseSize = paper == ReceiptPaper.thermal58 ? 8.0 : (isThermal ? 9.5 : 10.5);
     final titleSize = paper == ReceiptPaper.thermal58 ? 11.0 : (isThermal ? 13.0 : 18.0);
     final dateStr = po.createdAt.length >= 16 ? po.createdAt.substring(0, 16).replaceAll('T', ' ') : po.createdAt;
     final balance = (po.totalAmount - po.amountPaid) > 0 ? (po.totalAmount - po.amountPaid) : 0.0;
@@ -913,13 +951,58 @@ class ReceiptService {
         pw.Text('Date: $dateStr', style: pw.TextStyle(fontSize: baseSize)),
         pw.Text('Supplier: ${po.supplierName}', style: pw.TextStyle(fontSize: baseSize)),
         pw.Text('Status: ${po.status.toUpperCase()}', style: pw.TextStyle(fontSize: baseSize)),
-        pw.Divider(thickness: 0.8),
-        ...items.map((it) => pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2), child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Expanded(child: pw.Text('${it.productName}\n  ${it.qty} x ${_money(it.unitCost)}', style: pw.TextStyle(fontSize: baseSize))),
-          pw.Text(_money(it.qty * it.unitCost), style: pw.TextStyle(fontSize: baseSize)),
-        ]))),
-        pw.Divider(thickness: 0.8),
-        _row('TOTAL', _money(po.totalAmount), baseSize + 1, true),
+        pw.SizedBox(height: 6),
+        if (isThermal) ...[
+          pw.Divider(thickness: 0.8),
+          ...items.asMap().entries.map((e) {
+            final idx = e.key + 1;
+            final it = e.value;
+            return pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 2),
+              child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+                pw.Expanded(child: pw.Text('$idx. ${it.productName}\n   ${fmtQty(it.qty)} x ${_num(it.unitCost)}', style: pw.TextStyle(fontSize: baseSize))),
+                pw.Text(_num(it.qty * it.unitCost), style: pw.TextStyle(fontSize: baseSize)),
+              ]),
+            );
+          }),
+          pw.Divider(thickness: 0.8),
+        ] else ...[
+          pw.Table(
+            border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
+            columnWidths: const {
+              0: pw.FlexColumnWidth(0.9),
+              1: pw.FlexColumnWidth(4.0),
+              2: pw.FlexColumnWidth(1.3),
+              3: pw.FlexColumnWidth(2.2),
+              4: pw.FlexColumnWidth(2.4),
+            },
+            children: [
+              pw.TableRow(
+                decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                children: [
+                  _cell('S/N', baseSize, bold: true, align: pw.TextAlign.center),
+                  _cell('Item', baseSize, bold: true),
+                  _cell('Qty', baseSize, bold: true, align: pw.TextAlign.center),
+                  _cell('Cost', baseSize, bold: true, align: pw.TextAlign.right),
+                  _cell('Total', baseSize, bold: true, align: pw.TextAlign.right),
+                ],
+              ),
+              ...items.asMap().entries.map((e) {
+                final idx = e.key + 1;
+                final it = e.value;
+                return pw.TableRow(children: [
+                  _cell('$idx', baseSize, align: pw.TextAlign.center),
+                  _cell(it.productName, baseSize),
+                  _cell(fmtQty(it.qty), baseSize, align: pw.TextAlign.center),
+                  _cell(_num(it.unitCost), baseSize, align: pw.TextAlign.right),
+                  _cell(_num(it.qty * it.unitCost), baseSize, align: pw.TextAlign.right),
+                ]);
+              }),
+            ],
+          ),
+          pw.SizedBox(height: 8),
+        ],
+        _row('TOTAL AMOUNT', _money(po.totalAmount), baseSize + 1, true),
         _row('Paid', _money(po.amountPaid), baseSize, false),
         if (balance > 0) _row('Balance Owed', _money(balance), baseSize, true),
       ]),
