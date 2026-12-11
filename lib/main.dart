@@ -294,6 +294,8 @@ class _DashboardTabState extends State<DashboardTab> {
             FilledButton.tonalIcon(onPressed: () => widget.onNavigate(4), icon: const Icon(Icons.person_add), label: const Text('Add Client')),
             FilledButton.tonalIcon(onPressed: widget.onOpenReports, icon: const Icon(Icons.bar_chart), label: Text(tr.reports)),
             OutlinedButton.icon(onPressed: () => widget.onOpenAdmin(0), icon: const Icon(Icons.money_off), label: Text(tr.t('Kashe Kuɗi', 'Expenses'))),
+            OutlinedButton.icon(onPressed: () => widget.onOpenAdmin(2), icon: const Icon(Icons.cloud_sync), label: Text('Sync (${s.pendingSyncCount})')),
+            OutlinedButton.icon(onPressed: () => widget.onOpenAdmin(1), icon: const Icon(Icons.badge), label: Text(tr.t('Ma\'aikata', 'Staff'))),
           ],
         ),
       ]),
@@ -314,9 +316,6 @@ class _DashboardTabState extends State<DashboardTab> {
   }
 }
 
-// ============================================================================
-// PURCHASE CONTAINER (ONLY ADD PURCHASE + SUPPLIERS — NO HISTORY)
-// ============================================================================
 class PurchaseContainerTab extends StatefulWidget {
   final StaffUser user;
   final AppStrings tr;
@@ -327,7 +326,7 @@ class PurchaseContainerTab extends StatefulWidget {
 }
 
 class _PurchaseContainerTabState extends State<PurchaseContainerTab> {
-  int _sub = 0; // 0: Add Purchase, 1: Suppliers
+  int _sub = 0;
   List<Supplier> _suppliers = [];
 
   @override
@@ -418,9 +417,6 @@ class _PurchaseContainerTabState extends State<PurchaseContainerTab> {
   }
 }
 
-// ============================================================================
-// LIVE INVOICE BUILDER (PAID + BALANCE ON INVOICE, SAVE BEFORE PRINT, REQUIRE CLIENT/SUPPLIER + DATE)
-// ============================================================================
 class InvoiceTab extends StatefulWidget {
   final bool isSale;
   final StaffUser user;
@@ -654,28 +650,17 @@ class _InvoiceTabState extends State<InvoiceTab> {
     try {
       if (widget.isSale) {
         final res = await AmanaDb.instance.checkoutSale(
-          cart: List.from(_cart),
-          discount: _disc,
-          amountPaid: _paidAmount,
-          paymentMethod: _method,
-          customer: _selClient,
-          clientName: partyName,
-          saleDate: _date,
-          invoiceNo: _invCtrl.text,
-          actor: widget.user,
+          cart: List.from(_cart), discount: _disc, amountPaid: _paidAmount,
+          paymentMethod: _method, customer: _selClient, clientName: partyName,
+          saleDate: _date, invoiceNo: _invCtrl.text, actor: widget.user,
         );
         if (!mounted) return;
         setState(() { _savedSale = res.sale; _savedSaleItems = res.items; });
       } else {
         final res = await AmanaDb.instance.createPurchaseOrder(
-          supplier: _selSupplier,
-          supplierName: partyName,
-          items: List.from(_cart),
-          amountPaid: _paidAmount,
-          receiveNow: _recvNow,
-          purchaseDate: _date,
-          invoiceNo: _invCtrl.text,
-          actor: widget.user,
+          supplier: _selSupplier, supplierName: partyName, items: List.from(_cart),
+          amountPaid: _paidAmount, receiveNow: _recvNow, purchaseDate: _date,
+          invoiceNo: _invCtrl.text, actor: widget.user,
         );
         if (!mounted) return;
         setState(() { _savedPo = res.po; _savedPoItems = res.items; });
@@ -684,7 +669,7 @@ class _InvoiceTabState extends State<InvoiceTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         backgroundColor: const Color(0xFF0D6E4F),
-        content: Text(tr.t('An ajiye Invoice cikin nasara! Yanzu za ka iya bugawa.', 'Invoice saved! You can now Print.')),
+        content: Text(tr.t('An ajiye Invoice! Danna Print don dubawa/screenshot ko bugawa.', 'Invoice saved! Tap Print to preview/screenshot or print.')),
       ));
     } catch (e) {
       if (!mounted) return;
@@ -728,9 +713,12 @@ class _InvoiceTabState extends State<InvoiceTab> {
             Container(
               color: const Color(0xFFE8F5E9),
               padding: const EdgeInsets.all(10),
-              child: Column(children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text(widget.isSale ? 'SALES INVOICE' : 'PURCHASE INVOICE', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0D6E4F))),
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(widget.isSale ? 'SALES INVOICE' : 'PURCHASE INVOICE', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0D6E4F))),
+                    Text('Cashier: ${widget.user.name}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                  ]),
                   SizedBox(width: 135, child: TextField(controller: _invCtrl, enabled: !_isSaved, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold), decoration: const InputDecoration(labelText: 'Invoice', border: OutlineInputBorder(), isDense: true, filled: true, fillColor: Colors.white))),
                 ]),
                 const SizedBox(height: 8),
@@ -853,7 +841,6 @@ class _InvoiceTabState extends State<InvoiceTab> {
                   ]),
                 ]),
               ),
-            // PAID AMOUNT & REMAINING BALANCE DIRECTLY ON THE INVOICE
             Container(
               color: const Color(0xFFE8F5E9),
               padding: const EdgeInsets.all(10),
@@ -926,24 +913,20 @@ class _InvoiceTabState extends State<InvoiceTab> {
         if (!_isSaved)
           SizedBox(
             height: 48,
-            child: FilledButton.icon(
-              icon: const Icon(Icons.save),
-              label: Text(tr.t('Ajiye Invoice (Save)', 'Save Invoice')),
-              onPressed: _saveInvoice,
-            ),
+            child: FilledButton.icon(icon: const Icon(Icons.save), label: Text(tr.t('Ajiye Invoice (Save)', 'Save Invoice')), onPressed: _saveInvoice),
           )
         else ...[
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(color: const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFF0D6E4F))),
-            child: Text(tr.t('✅ An ajiye Invoice! Yanzu za ka iya bugawa.', '✅ Invoice Saved! You can Print now.'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D6E4F))),
+            child: Text(tr.t('✅ An ajiye Invoice! Danna Preview/Print don dubawa ko screenshot.', '✅ Invoice Saved! Tap Preview/Print to review, screenshot or print.'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0D6E4F))),
           ),
           const SizedBox(height: 8),
           Row(children: [
             Expanded(
               child: FilledButton.icon(
-                icon: const Icon(Icons.print),
-                label: Text(tr.t('Buga Invoice (Print)', 'Print Invoice')),
+                icon: const Icon(Icons.visibility),
+                label: Text(tr.t('Duba / Print Invoice', 'Preview / Print')),
                 onPressed: () => showPdfDialog(
                   context,
                   tr,
@@ -952,15 +935,12 @@ class _InvoiceTabState extends State<InvoiceTab> {
                   saleItems: _savedSaleItems,
                   po: _savedPo,
                   poItems: _savedPoItems,
+                  cashierName: widget.user.name,
                 ),
               ),
             ),
             const SizedBox(width: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.add),
-              label: Text(tr.t('Sabon Invoice', 'New Invoice')),
-              onPressed: _resetNewInvoice,
-            ),
+            OutlinedButton.icon(icon: const Icon(Icons.add), label: Text(tr.t('Sabon Invoice', 'New')), onPressed: _resetNewInvoice),
           ]),
         ],
       ]),
@@ -968,9 +948,6 @@ class _InvoiceTabState extends State<InvoiceTab> {
   }
 }
 
-// ============================================================================
-// ITEMS, CLIENTS & ADMIN PAGES
-// ============================================================================
 class ItemsTab extends StatefulWidget {
   final StaffUser user;
   final AppStrings tr;
@@ -1303,9 +1280,49 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                       ));
                     }, child: Text(tr.edit)),
                   )),
-                  Card(child: ListTile(leading: const Icon(Icons.cloud_upload), title: Text('Outbox (${_outbox.length})'), trailing: FilledButton(onPressed: () async {
-                    try { final n = await AmanaDb.instance.runCloudSync(widget.user); if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Synced $n'))); await _load(); } catch (e) { if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
-                  }, child: const Text('Sync')))),
+                  Card(child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text('Cloud Sync Outbox (${_outbox.length} pending)', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        FilledButton.icon(
+                          icon: const Icon(Icons.cloud_upload),
+                          label: const Text('Cloud Sync'),
+                          onPressed: () async {
+                            try {
+                              final n = await AmanaDb.instance.runCloudSync(widget.user);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Synced $n')));
+                              await _load();
+                              widget.onChanged();
+                            } catch (e) {
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                            }
+                          },
+                        ),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.copy),
+                          label: const Text('Copy Sync JSON'),
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: await AmanaDb.instance.exportOutboxJson()));
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sync Outbox JSON copied!')));
+                          },
+                        ),
+                        if (_outbox.isNotEmpty)
+                          TextButton(
+                            onPressed: () async {
+                              await AmanaDb.instance.markAllOutboxSynced();
+                              await _load();
+                              widget.onChanged();
+                            },
+                            child: const Text('Mark Synced'),
+                          ),
+                      ]),
+                    ]),
+                  )),
                   const SizedBox(height: 8),
                   Wrap(spacing: 8, runSpacing: 8, children: [
                     FilledButton.icon(onPressed: () async { final f = await AmanaDb.instance.saveLocalBackupFile(); if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved: ${f.path.split('/').last}'))); await _load(); }, icon: const Icon(Icons.save), label: const Text('Backup')),
