@@ -330,6 +330,16 @@ class DashboardSummary {
   DashboardSummary({required this.todaySales, required this.todayProfit, required this.todayExpenses, required this.totalReceivables, required this.totalPayables, required this.lowStockCount, required this.pendingSyncCount});
 }
 
+class ProfitLossSummary {
+  final double sales;
+  final double cogs;
+  final double expenses;
+  final double purchases;
+  final double grossProfit;
+  final double netProfit;
+  ProfitLossSummary({required this.sales, required this.cogs, required this.expenses, required this.purchases, required this.grossProfit, required this.netProfit});
+}
+
 class AmanaDb {
   AmanaDb._();
   static final AmanaDb instance = AmanaDb._();
@@ -555,8 +565,9 @@ class AmanaDb {
       final poNumber = (invoiceNo != null && invoiceNo.trim().isNotEmpty) ? invoiceNo.trim() : 'PINV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
 
       int supId = supplier?.id ?? 0;
-      String supName = supplier?.name ?? (supplierName?.trim().isNotEmpty == true ? supplierName!.trim() : 'Cash / Walk-in');
-      if (supId == 0 && supName != 'Cash / Walk-in') {
+      String supName = supplier?.name ?? (supplierName?.trim().isNotEmpty == true ? supplierName!.trim() : '');
+      if (supName.isEmpty) throw Exception('Dole ne a shigar da sunan Supplier!');
+      if (supId == 0) {
         final existingSup = await txn.query('suppliers', where: 'LOWER(name) = ?', whereArgs: [supName.toLowerCase()], limit: 1);
         if (existingSup.isNotEmpty) {
           supId = existingSup.first['id'] as int;
@@ -933,11 +944,46 @@ class AmanaDb {
     return DashboardSummary(todaySales: tSales, todayProfit: tSales - tCost, todayExpenses: (eRow.first['e'] as num).toDouble(), totalReceivables: (rRow.first['r'] as num).toDouble(), totalPayables: (pRow.first['p'] as num).toDouble(), lowStockCount: (lRow.first['cnt'] as num).toInt(), pendingSyncCount: (yRow.first['cnt'] as num).toInt());
   }
 
+  Future<ProfitLossSummary> getProfitLoss({String? datePrefix}) async {
+    final db = await database;
+    final hasP = datePrefix != null && datePrefix.isNotEmpty;
+    final sRows = hasP
+        ? await db.rawQuery("SELECT COALESCE(SUM(total),0) AS s, COALESCE(SUM(total_cost),0) AS c FROM sales WHERE status='completed' AND created_at LIKE ?", ['$datePrefix%'])
+        : await db.rawQuery("SELECT COALESCE(SUM(total),0) AS s, COALESCE(SUM(total_cost),0) AS c FROM sales WHERE status='completed'");
+    final eRows = hasP
+        ? await db.rawQuery('SELECT COALESCE(SUM(amount),0) AS e FROM expenses WHERE created_at LIKE ?', ['$datePrefix%'])
+        : await db.rawQuery('SELECT COALESCE(SUM(amount),0) AS e FROM expenses');
+    final pRows = hasP
+        ? await db.rawQuery('SELECT COALESCE(SUM(total_amount),0) AS p FROM purchase_orders WHERE created_at LIKE ?', ['$datePrefix%'])
+        : await db.rawQuery('SELECT COALESCE(SUM(total_amount),0) AS p FROM purchase_orders');
+    final sales = (sRows.first['s'] as num).toDouble();
+    final cogs = (sRows.first['c'] as num).toDouble();
+    final expenses = (eRows.first['e'] as num).toDouble();
+    final purchases = (pRows.first['p'] as num).toDouble();
+    final gross = sales - cogs;
+    return ProfitLossSummary(sales: sales, cogs: cogs, expenses: expenses, purchases: purchases, grossProfit: gross, netProfit: gross - expenses);
+  }
+
   Future<List<AuditLogRecord>> getAuditLogs() async => (await (await database).query('audit_logs', orderBy: 'id DESC', limit: 150)).map(AuditLogRecord.fromMap).toList();
   Future<List<SyncOutboxRecord>> getOutbox({bool onlyPending = false}) async {
     final db = await database;
     final rows = onlyPending ? await db.query('sync_outbox', where: 'synced = 0', orderBy: 'id ASC') : await db.query('sync_outbox', orderBy: 'id DESC', limit: 100);
     return rows.map(SyncOutboxRecord.fromMap).toList();
+  }
+
+  Future<String> exportOutboxJson() async {
+    final pending = await getOutbox(onlyPending: true);
+    final settings = await getShopSettings();
+    return jsonEncode({
+      'exported_at': _now(),
+      'shop_name': settings['shop_name'] ?? 'AMANA',
+      'events': pending.map((e) => {'id': e.id, 'entity_type': e.entityType, 'entity_id': e.entityId, 'operation': e.operation, 'payload': jsonDecode(e.payloadJson), 'created_at': e.createdAt}).toList(),
+    });
+  }
+
+  Future<void> markAllOutboxSynced() async {
+    final db = await database;
+    await db.update('sync_outbox', {'synced': 1}, where: 'synced = 0');
   }
 
   Future<int> runCloudSync(StaffUser actor) async {
@@ -951,7 +997,7 @@ class AmanaDb {
     try {
       final req = await client.postUrl(Uri.parse(syncUrl));
       req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({'exported_at': _now(), 'shop_name': settings['shop_name'] ?? 'AMANA', 'events': pending.map((e) => {'id': e.id, 'entity_type': e.entityType, 'operation': e.operation, 'payload': jsonDecode(e.payloadJson)}).toList()}));
+      req.write(await exportOutboxJson());
       final res = await req.close();
       if (res.statusCode < 200 || res.statusCode >= 300) throw Exception('HTTP ${res.statusCode}');
       await db.transaction((txn) async {
@@ -1041,6 +1087,7 @@ class ReceiptService {
         pw.Text('Invoice: ${sale.receiptNo}', style: pw.TextStyle(fontSize: baseSize, fontWeight: pw.FontWeight.bold)),
         pw.Text('Date: $dateStr', style: pw.TextStyle(fontSize: baseSize)),
         pw.Text('Client: ${sale.customerName} | ${sale.paymentMethod}', style: pw.TextStyle(fontSize: baseSize)),
+        pw.Text('Cashier: ${sale.staffName}', style: pw.TextStyle(fontSize: baseSize)),
         pw.SizedBox(height: 6),
         if (isThermal) ...[
           pw.Divider(thickness: 0.8),
