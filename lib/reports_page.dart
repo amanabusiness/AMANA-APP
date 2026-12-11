@@ -51,40 +51,192 @@ Future<void> showPdfDialog(
   List<SaleItemRecord>? saleItems,
   PurchaseOrderRecord? po,
   List<PurchaseOrderItemRecord>? poItems,
+  String? cashierName,
 }) async {
   final shop = await AmanaDb.instance.getShopSettings();
   if (!context.mounted) return;
-  ReceiptPaper paper = ReceiptPaper.a4;
-  await showDialog(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setD) => AlertDialog(
-        title: Text(isSale ? 'Sales Invoice: ${sale!.receiptNo}' : 'Purchase Invoice: ${po!.poNumber}'),
-        content: Wrap(spacing: 6, children: [
-          ChoiceChip(label: const Text('A4 Invoice'), selected: paper == ReceiptPaper.a4, onSelected: (_) => setD(() => paper = ReceiptPaper.a4)),
-          ChoiceChip(label: const Text('80mm'), selected: paper == ReceiptPaper.thermal80, onSelected: (_) => setD(() => paper = ReceiptPaper.thermal80)),
-          if (isSale) ChoiceChip(label: const Text('58mm'), selected: paper == ReceiptPaper.thermal58, onSelected: (_) => setD(() => paper = ReceiptPaper.thermal58)),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.close)),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.share),
-            label: const Text('PDF'),
-            onPressed: () => isSale
-                ? ReceiptService.shareReceipt(paper: paper, shop: shop, sale: sale!, items: saleItems!)
-                : ReceiptService.sharePurchaseInvoice(paper: paper, shop: shop, po: po!, items: poItems!),
-          ),
-          FilledButton.icon(
-            icon: const Icon(Icons.print),
-            label: Text(tr.t('Buga', 'Print')),
-            onPressed: () => isSale
-                ? ReceiptService.printReceipt(paper: paper, shop: shop, sale: sale!, items: saleItems!)
-                : ReceiptService.printPurchaseInvoice(paper: paper, shop: shop, po: po!, items: poItems!),
-          ),
-        ],
-      ),
+  await Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => InvoicePreviewPage(
+      tr: tr,
+      shop: shop,
+      isSale: isSale,
+      sale: sale,
+      saleItems: saleItems,
+      po: po,
+      poItems: poItems,
+      cashierName: cashierName,
     ),
-  );
+  ));
+}
+
+class InvoicePreviewPage extends StatefulWidget {
+  final AppStrings tr;
+  final Map<String, String> shop;
+  final bool isSale;
+  final SaleRecord? sale;
+  final List<SaleItemRecord>? saleItems;
+  final PurchaseOrderRecord? po;
+  final List<PurchaseOrderItemRecord>? poItems;
+  final String? cashierName;
+  const InvoicePreviewPage({
+    super.key,
+    required this.tr,
+    required this.shop,
+    required this.isSale,
+    this.sale,
+    this.saleItems,
+    this.po,
+    this.poItems,
+    this.cashierName,
+  });
+  @override
+  State<InvoicePreviewPage> createState() => _InvoicePreviewPageState();
+}
+
+class _InvoicePreviewPageState extends State<InvoicePreviewPage> {
+  ReceiptPaper _paper = ReceiptPaper.a4;
+
+  @override
+  Widget build(BuildContext context) {
+    final tr = widget.tr;
+    final shop = widget.shop;
+    final isSale = widget.isSale;
+    final sale = widget.sale;
+    final po = widget.po;
+    final invNo = isSale ? sale!.receiptNo : po!.poNumber;
+    final dateStr = fmtIso(isSale ? sale!.createdAt : po!.createdAt);
+    final party = isSale ? sale!.customerName : po!.supplierName;
+    final cashier = isSale ? sale!.staffName : (widget.cashierName ?? '');
+    final total = isSale ? sale!.total : po!.totalAmount;
+    final paid = isSale ? sale!.amountPaid : po!.amountPaid;
+    final rem = isSale ? sale!.balanceAdded : ((po!.totalAmount - po.amountPaid) > 0 ? (po.totalAmount - po.amountPaid) : 0.0);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFECEFF1),
+      appBar: AppBar(title: Text(tr.t('Duba Invoice (Screenshot)', 'Invoice Preview'))),
+      body: Column(children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(12),
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade400),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(shop['shop_name'] ?? 'AMANA BUSINESS MANAGER', textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                if ((shop['shop_address'] ?? '').isNotEmpty)
+                  Text(shop['shop_address']!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                if ((shop['shop_phone'] ?? '').isNotEmpty)
+                  Text('Tel: ${shop['shop_phone']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                const Divider(height: 18),
+                Center(child: Text(isSale ? 'SALES INVOICE' : 'PURCHASE INVOICE', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0D6E4F)))),
+                const SizedBox(height: 8),
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text('Invoice: $invNo', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  Text(dateStr, style: const TextStyle(fontSize: 12)),
+                ]),
+                const SizedBox(height: 4),
+                Text('${isSale ? "Client" : "Supplier"}: $party${isSale ? " (${sale!.paymentMethod})" : ""}', style: const TextStyle(fontSize: 12)),
+                if (cashier.isNotEmpty) Text('Cashier: $cashier', style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 10),
+                Container(
+                  color: Colors.grey.shade200,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                  child: Row(children: [
+                    const Expanded(flex: 1, child: Text('S/N', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                    const Expanded(flex: 4, child: Text('Item', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                    const Expanded(flex: 2, child: Text('Qty', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                    Expanded(flex: 3, child: Text(isSale ? 'Price' : 'Cost', textAlign: TextAlign.right, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                    const Expanded(flex: 3, child: Text('Total', textAlign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                  ]),
+                ),
+                if (isSale)
+                  ...(widget.saleItems ?? []).asMap().entries.map((e) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.grey.shade300))),
+                        child: Row(children: [
+                          Expanded(flex: 1, child: Text('${e.key + 1}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 4, child: Text(e.value.productName, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 2, child: Text(fmtQty(e.value.qty), textAlign: TextAlign.center, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 3, child: Text(fmtPlainMoney(e.value.unitPrice), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 3, child: Text(fmtPlainMoney(e.value.qty * e.value.unitPrice), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
+                        ]),
+                      ))
+                else
+                  ...(widget.poItems ?? []).asMap().entries.map((e) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.grey.shade300))),
+                        child: Row(children: [
+                          Expanded(flex: 1, child: Text('${e.key + 1}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 4, child: Text(e.value.productName, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 2, child: Text(fmtQty(e.value.qty), textAlign: TextAlign.center, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 3, child: Text(fmtPlainMoney(e.value.unitCost), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11))),
+                          Expanded(flex: 3, child: Text(fmtPlainMoney(e.value.qty * e.value.unitCost), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold))),
+                        ]),
+                      )),
+                const SizedBox(height: 10),
+                if (isSale && sale!.discount > 0) ...[
+                  _sumRow('Subtotal:', fmtMoney(sale.subtotal)),
+                  _sumRow('Discount:', '-${fmtMoney(sale.discount)}'),
+                ],
+                _sumRow('TOTAL AMOUNT:', fmtMoney(total), bold: true, size: 14),
+                _sumRow('Paid Amount:', fmtMoney(paid)),
+                _sumRow('Remaining Balance:', fmtMoney(rem), bold: rem > 0, color: rem > 0 ? Colors.red : const Color(0xFF0D6E4F)),
+                const SizedBox(height: 12),
+                const Text('Mun gode da kasuwanci!', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
+              ]),
+            ),
+          ),
+        ),
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Wrap(spacing: 6, children: [
+              ChoiceChip(label: const Text('A4'), selected: _paper == ReceiptPaper.a4, onSelected: (_) => setState(() => _paper = ReceiptPaper.a4)),
+              ChoiceChip(label: const Text('80mm'), selected: _paper == ReceiptPaper.thermal80, onSelected: (_) => setState(() => _paper = ReceiptPaper.thermal80)),
+              if (isSale) ChoiceChip(label: const Text('58mm'), selected: _paper == ReceiptPaper.thermal58, onSelected: (_) => setState(() => _paper = ReceiptPaper.thermal58)),
+            ]),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.share),
+                  label: Text(tr.t('Aika PDF', 'Share PDF')),
+                  onPressed: () => isSale
+                      ? ReceiptService.shareReceipt(paper: _paper, shop: shop, sale: sale!, items: widget.saleItems ?? [])
+                      : ReceiptService.sharePurchaseInvoice(paper: _paper, shop: shop, po: po!, items: widget.poItems ?? []),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.print),
+                  label: Text(tr.t('Buga (Print)', 'Print')),
+                  onPressed: () => isSale
+                      ? ReceiptService.printReceipt(paper: _paper, shop: shop, sale: sale!, items: widget.saleItems ?? [])
+                      : ReceiptService.printPurchaseInvoice(paper: _paper, shop: shop, po: po!, items: widget.poItems ?? []),
+                ),
+              ),
+            ]),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _sumRow(String l, String v, {bool bold = false, double size = 12, Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(l, style: TextStyle(fontSize: size, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
+        Text(v, style: TextStyle(fontSize: size, fontWeight: bold ? FontWeight.bold : FontWeight.normal, color: color)),
+      ]),
+    );
+  }
 }
 
 class ReportsPage extends StatefulWidget {
@@ -99,8 +251,10 @@ class ReportsPage extends StatefulWidget {
 class _ReportsPageState extends State<ReportsPage> {
   List<SaleRecord> _sales = [];
   List<PurchaseOrderRecord> _pos = [];
+  ProfitLossSummary? _pl;
   String _salesQuery = '';
   String _poQuery = '';
+  int _plFilter = 0; // 0: Today, 1: Month, 2: All
 
   @override
   void initState() {
@@ -108,10 +262,18 @@ class _ReportsPageState extends State<ReportsPage> {
     _load();
   }
 
+  String? _prefixForFilter() {
+    final now = DateTime.now().toIso8601String();
+    if (_plFilter == 0) return now.substring(0, 10);
+    if (_plFilter == 1) return now.substring(0, 7);
+    return null;
+  }
+
   Future<void> _load() async {
     final s = await AmanaDb.instance.getSales(query: _salesQuery);
     final p = await AmanaDb.instance.getPurchaseOrders(query: _poQuery);
-    if (mounted) setState(() { _sales = s; _pos = p; });
+    final pl = await AmanaDb.instance.getProfitLoss(datePrefix: _prefixForFilter());
+    if (mounted) setState(() { _sales = s; _pos = p; _pl = pl; });
   }
 
   Future<StaffUser?> _requireAdmin() async {
@@ -165,7 +327,6 @@ class _ReportsPageState extends State<ReportsPage> {
       unitPrice: e.unitPrice,
       unitCost: e.unitCost,
     )).toList();
-
     final clientCtrl = TextEditingController(text: sale.customerName);
     final invCtrl = TextEditingController(text: sale.receiptNo);
     final discCtrl = TextEditingController(text: sale.discount.toStringAsFixed(0));
@@ -196,39 +357,33 @@ class _ReportsPageState extends State<ReportsPage> {
                 }),
               ]),
               const Divider(),
-              ...lines.asMap().entries.map((e) {
-                final i = e.key;
-                final l = e.value;
-                return ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${i + 1}. ${l.product.name}'),
-                  subtitle: Text('${fmtQty(l.qty)} x ${fmtMoney(l.unitPrice)} = ${fmtMoney(l.lineTotal)}'),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconButton(icon: const Icon(Icons.edit, size: 18), onPressed: () async {
-                      final qC = TextEditingController(text: fmtQty(l.qty));
-                      final pC = TextEditingController(text: l.unitPrice.toStringAsFixed(0));
-                      await showDialog(context: ctx, builder: (dCtx) => AlertDialog(
-                        title: Text(l.product.name),
-                        content: Column(mainAxisSize: MainAxisSize.min, children: [
-                          TextField(controller: qC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty')),
-                          TextField(controller: pC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price')),
-                        ]),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr.cancel)),
-                          FilledButton(onPressed: () {
-                            if (parseNum(qC.text) > 0) {
-                              setD(() { l.qty = parseNum(qC.text); l.unitPrice = parseNum(pC.text); });
-                            }
-                            Navigator.pop(dCtx);
-                          }, child: Text(tr.save)),
-                        ],
-                      ));
-                    }),
-                    IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => setD(() => lines.removeAt(i))),
-                  ]),
-                );
-              }),
+              ...lines.asMap().entries.map((e) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${e.key + 1}. ${e.value.product.name}'),
+                    subtitle: Text('${fmtQty(e.value.qty)} x ${fmtMoney(e.value.unitPrice)} = ${fmtMoney(e.value.lineTotal)}'),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(icon: const Icon(Icons.edit, size: 18), onPressed: () async {
+                        final qC = TextEditingController(text: fmtQty(e.value.qty));
+                        final pC = TextEditingController(text: e.value.unitPrice.toStringAsFixed(0));
+                        await showDialog(context: ctx, builder: (dCtx) => AlertDialog(
+                          title: Text(e.value.product.name),
+                          content: Column(mainAxisSize: MainAxisSize.min, children: [
+                            TextField(controller: qC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty')),
+                            TextField(controller: pC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price')),
+                          ]),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr.cancel)),
+                            FilledButton(onPressed: () {
+                              if (parseNum(qC.text) > 0) setD(() { e.value.qty = parseNum(qC.text); e.value.unitPrice = parseNum(pC.text); });
+                              Navigator.pop(dCtx);
+                            }, child: Text(tr.save)),
+                          ],
+                        ));
+                      }),
+                      IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => setD(() => lines.removeAt(e.key))),
+                    ]),
+                  )),
               const Divider(),
               Row(children: [
                 Expanded(child: TextField(controller: discCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Ragi', 'Discount')), onChanged: (_) => setD(() {}))),
@@ -246,17 +401,7 @@ class _ReportsPageState extends State<ReportsPage> {
             FilledButton(onPressed: () async {
               if (clientCtrl.text.trim().isEmpty || lines.isEmpty) return;
               try {
-                await AmanaDb.instance.updateSale(
-                  saleId: sale.id!,
-                  clientName: clientCtrl.text,
-                  cart: lines,
-                  discount: parseNum(discCtrl.text),
-                  amountPaid: parseNum(paidCtrl.text),
-                  paymentMethod: method,
-                  saleDate: dt,
-                  invoiceNo: invCtrl.text,
-                  actor: widget.user,
-                );
+                await AmanaDb.instance.updateSale(saleId: sale.id!, clientName: clientCtrl.text, cart: lines, discount: parseNum(discCtrl.text), amountPaid: parseNum(paidCtrl.text), paymentMethod: method, saleDate: dt, invoiceNo: invCtrl.text, actor: widget.user);
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);
                 await _load();
@@ -282,7 +427,6 @@ class _ReportsPageState extends State<ReportsPage> {
       unitPrice: e.unitCost,
       unitCost: e.unitCost,
     )).toList();
-
     final supCtrl = TextEditingController(text: po.supplierName);
     final invCtrl = TextEditingController(text: po.poNumber);
     final paidCtrl = TextEditingController(text: po.amountPaid.toStringAsFixed(0));
@@ -311,39 +455,33 @@ class _ReportsPageState extends State<ReportsPage> {
                 }),
               ]),
               const Divider(),
-              ...lines.asMap().entries.map((e) {
-                final i = e.key;
-                final l = e.value;
-                return ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${i + 1}. ${l.product.name}'),
-                  subtitle: Text('${fmtQty(l.qty)} x ${fmtMoney(l.unitCost)} = ${fmtMoney(l.lineCostTotal)}'),
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconButton(icon: const Icon(Icons.edit, size: 18), onPressed: () async {
-                      final qC = TextEditingController(text: fmtQty(l.qty));
-                      final cC = TextEditingController(text: l.unitCost.toStringAsFixed(0));
-                      await showDialog(context: ctx, builder: (dCtx) => AlertDialog(
-                        title: Text(l.product.name),
-                        content: Column(mainAxisSize: MainAxisSize.min, children: [
-                          TextField(controller: qC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty')),
-                          TextField(controller: cC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost')),
-                        ]),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr.cancel)),
-                          FilledButton(onPressed: () {
-                            if (parseNum(qC.text) > 0) {
-                              setD(() { l.qty = parseNum(qC.text); l.unitCost = parseNum(cC.text); });
-                            }
-                            Navigator.pop(dCtx);
-                          }, child: Text(tr.save)),
-                        ],
-                      ));
-                    }),
-                    IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => setD(() => lines.removeAt(i))),
-                  ]),
-                );
-              }),
+              ...lines.asMap().entries.map((e) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${e.key + 1}. ${e.value.product.name}'),
+                    subtitle: Text('${fmtQty(e.value.qty)} x ${fmtMoney(e.value.unitCost)} = ${fmtMoney(e.value.lineCostTotal)}'),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(icon: const Icon(Icons.edit, size: 18), onPressed: () async {
+                        final qC = TextEditingController(text: fmtQty(e.value.qty));
+                        final cC = TextEditingController(text: e.value.unitCost.toStringAsFixed(0));
+                        await showDialog(context: ctx, builder: (dCtx) => AlertDialog(
+                          title: Text(e.value.product.name),
+                          content: Column(mainAxisSize: MainAxisSize.min, children: [
+                            TextField(controller: qC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty')),
+                            TextField(controller: cC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cost')),
+                          ]),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr.cancel)),
+                            FilledButton(onPressed: () {
+                              if (parseNum(qC.text) > 0) setD(() { e.value.qty = parseNum(qC.text); e.value.unitCost = parseNum(cC.text); });
+                              Navigator.pop(dCtx);
+                            }, child: Text(tr.save)),
+                          ],
+                        ));
+                      }),
+                      IconButton(icon: const Icon(Icons.delete, size: 18, color: Colors.red), onPressed: () => setD(() => lines.removeAt(e.key))),
+                    ]),
+                  )),
               const Divider(),
               TextField(controller: paidCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('An Biya', 'Paid')), onChanged: (_) => setD(() {})),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(tr.t('An karɓi kaya (Received)', 'Stock Received')), value: recvNow, onChanged: (v) => setD(() => recvNow = v)),
@@ -355,16 +493,7 @@ class _ReportsPageState extends State<ReportsPage> {
             FilledButton(onPressed: () async {
               if (supCtrl.text.trim().isEmpty || lines.isEmpty) return;
               try {
-                await AmanaDb.instance.updatePurchaseOrder(
-                  poId: po.id!,
-                  supplierName: supCtrl.text,
-                  items: lines,
-                  amountPaid: parseNum(paidCtrl.text),
-                  receiveNow: recvNow,
-                  purchaseDate: dt,
-                  invoiceNo: invCtrl.text,
-                  actor: widget.user,
-                );
+                await AmanaDb.instance.updatePurchaseOrder(poId: po.id!, supplierName: supCtrl.text, items: lines, amountPaid: parseNum(paidCtrl.text), receiveNow: recvNow, purchaseDate: dt, invoiceNo: invCtrl.text, actor: widget.user);
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);
                 await _load();
@@ -386,20 +515,25 @@ class _ReportsPageState extends State<ReportsPage> {
     final salesTotal = _sales.fold<double>(0, (s, x) => s + x.total);
     final salesPaid = _sales.fold<double>(0, (s, x) => s + x.amountPaid);
     final salesRem = _sales.fold<double>(0, (s, x) => s + x.balanceAdded);
-
     final poTotal = _pos.fold<double>(0, (s, x) => s + x.totalAmount);
     final poPaid = _pos.fold<double>(0, (s, x) => s + x.amountPaid);
     final poRem = (poTotal - poPaid) > 0 ? (poTotal - poPaid) : 0.0;
+    final pl = _pl;
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: Text(tr.reports),
           bottom: TabBar(
+            isScrollable: true,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
-            tabs: [Tab(text: tr.t('Rahoton Sayarwa (Sales)', 'Sales Report')), Tab(text: tr.t('Rahoton Saye (Purchase)', 'Purchase Report'))],
+            tabs: [
+              Tab(text: tr.t('Sayarwa (Sales)', 'Sales Report')),
+              Tab(text: tr.t('Saye (Purchase)', 'Purchase Report')),
+              Tab(text: tr.t('Riba / Asara (Profit/Loss)', 'Profit / Loss')),
+            ],
           ),
         ),
         body: TabBarView(children: [
@@ -434,7 +568,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     child: ListTile(
                       title: Text('${s.receiptNo} • ${s.customerName}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('${fmtIso(s.createdAt)} • ${s.paymentMethod}\n${tr.t("Jimilla", "Total")}: ${fmtMoney(s.total)} | ${tr.t("Biya", "Paid")}: ${fmtMoney(s.amountPaid)} | ${tr.t("Saura", "Bal")}: ${fmtMoney(s.balanceAdded)}'),
+                      subtitle: Text('${fmtIso(s.createdAt)} • Cashier: ${s.staffName}\n${tr.t("Jimilla", "Total")}: ${fmtMoney(s.total)} | ${tr.t("Biya", "Paid")}: ${fmtMoney(s.amountPaid)} | ${tr.t("Saura", "Bal")}: ${fmtMoney(s.balanceAdded)}'),
                       isThreeLine: true,
                       trailing: PopupMenuButton<String>(
                         onSelected: (v) async {
@@ -454,7 +588,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           }
                         },
                         itemBuilder: (_) => [
-                          PopupMenuItem(value: 'print', child: Text(tr.t('Duba / Buga Invoice', 'View / Print Invoice'))),
+                          PopupMenuItem(value: 'print', child: Text(tr.t('Duba / Buga Invoice', 'Preview / Print'))),
                           PopupMenuItem(value: 'edit', child: Text(tr.t('Gyara (Edit)', 'Edit'))),
                           PopupMenuItem(value: 'del', child: Text(tr.t('Goge (Delete)', 'Delete'), style: const TextStyle(color: Colors.red))),
                         ],
@@ -504,7 +638,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           if (v == 'print') {
                             final items = await AmanaDb.instance.getPurchaseOrderItems(po.id!);
                             if (!mounted) return;
-                            await showPdfDialog(context, tr, isSale: false, po: po, poItems: items);
+                            await showPdfDialog(context, tr, isSale: false, po: po, poItems: items, cashierName: widget.user.name);
                           } else if (v == 'recv') {
                             await AmanaDb.instance.receivePurchaseOrder(po.id!, widget.user);
                             await _load();
@@ -521,7 +655,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           }
                         },
                         itemBuilder: (_) => [
-                          PopupMenuItem(value: 'print', child: Text(tr.t('Duba / Buga Invoice', 'View / Print Invoice'))),
+                          PopupMenuItem(value: 'print', child: Text(tr.t('Duba / Buga Invoice', 'Preview / Print'))),
                           if (po.status == 'pending' && widget.user.role != StaffRole.cashier) PopupMenuItem(value: 'recv', child: Text(tr.t('Karɓi Kaya (Receive)', 'Receive Stock'))),
                           PopupMenuItem(value: 'edit', child: Text(tr.t('Gyara (Edit)', 'Edit'))),
                           PopupMenuItem(value: 'del', child: Text(tr.t('Goge (Delete)', 'Delete'), style: const TextStyle(color: Colors.red))),
@@ -533,8 +667,60 @@ class _ReportsPageState extends State<ReportsPage> {
               ),
             ),
           ]),
+          pl == null
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(padding: const EdgeInsets.all(14), children: [
+                  SegmentedButton<int>(
+                    segments: [
+                      ButtonSegment(value: 0, label: Text(tr.t('Yau', 'Today'))),
+                      ButtonSegment(value: 1, label: Text(tr.t('Wannan Wata', 'This Month'))),
+                      ButtonSegment(value: 2, label: Text(tr.t('Duka', 'All Time'))),
+                    ],
+                    selected: {_plFilter},
+                    onSelectionChanged: (s) { setState(() => _plFilter = s.first); _load(); },
+                  ),
+                  const SizedBox(height: 14),
+                  Card(
+                    color: pl.netProfit >= 0 ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(children: [
+                        Text(
+                          pl.netProfit >= 0 ? tr.t('AINIHIN RIBA (NET PROFIT)', 'NET PROFIT') : tr.t('ASARA (NET LOSS)', 'NET LOSS'),
+                          style: TextStyle(fontWeight: FontWeight.bold, color: pl.netProfit >= 0 ? const Color(0xFF0D6E4F) : Colors.red),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          fmtMoney(pl.netProfit),
+                          style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: pl.netProfit >= 0 ? const Color(0xFF0D6E4F) : Colors.red),
+                        ),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Card(
+                    child: Column(children: [
+                      _plTile(tr.t('Jimillar Sayarwa (Sales Revenue)', 'Total Sales Revenue'), fmtMoney(pl.sales), Colors.black87),
+                      const Divider(height: 1),
+                      _plTile(tr.t('Farashin Saye na Kayan (WAC Cost)', 'Cost of Goods Sold (WAC)'), '- ${fmtMoney(pl.cogs)}', Colors.orange.shade800),
+                      const Divider(height: 1),
+                      _plTile(tr.t('Ribar Kaya (Gross Profit)', 'Gross Profit'), fmtMoney(pl.grossProfit), Colors.blue.shade700, bold: true),
+                      const Divider(height: 1),
+                      _plTile(tr.t('Kashe Kuɗi (Expenses)', 'Operating Expenses'), '- ${fmtMoney(pl.expenses)}', Colors.red.shade700),
+                      const Divider(height: 1),
+                      _plTile(tr.t('Jimillar Saye (Total Purchases)', 'Total Purchases'), fmtMoney(pl.purchases), Colors.purple.shade700),
+                    ]),
+                  ),
+                ]),
         ]),
       ),
+    );
+  }
+
+  Widget _plTile(String title, String val, Color color, {bool bold = false}) {
+    return ListTile(
+      title: Text(title, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
+      trailing: Text(val, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: color)),
     );
   }
 }
