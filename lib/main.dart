@@ -19,12 +19,7 @@ String fmtDateTime(DateTime dt) {
 String fmtIso(String iso) => iso.length >= 16 ? iso.substring(0, 16).replaceAll('T', ' ') : iso;
 
 Future<DateTime?> pickDateTime(BuildContext context, DateTime initial) async {
-  final d = await showDatePicker(
-    context: context,
-    initialDate: initial,
-    firstDate: DateTime(2020),
-    lastDate: DateTime(2035),
-  );
+  final d = await showDatePicker(context: context, initialDate: initial, firstDate: DateTime(2020), lastDate: DateTime(2035));
   if (d == null || !context.mounted) return null;
   final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
   if (t == null) return DateTime(d.year, d.month, d.day, initial.hour, initial.minute);
@@ -41,34 +36,11 @@ class AppStrings {
   String get enterPin => t('Shigar da PIN', 'Enter PIN');
   String get signIn => t('Shiga da PIN', 'Sign In with PIN');
   String get checking => t('Ana dubawa...', 'Checking...');
-  String get pinLenErr => t('Shigar da PIN aƙalla lambobi 4', 'Enter at least 4 digits');
-  String get pinBadErr => t('PIN ba daidai ba ne ko an kashe asusun.', 'Invalid PIN or inactive user.');
-  String get defaultPinHint => t(
-      'PIN na farko na Admin: 1234\n(Ka sauya PIN a Gudanarwa bayan ka shiga)',
-      'Default Admin PIN: 1234\n(Change PIN in Admin Settings after login)');
-
   String get tabHome => t('Falo', 'Home');
   String get tabSales => t('Sayarwa', 'Sales');
   String get tabItems => t('Kaya', 'Items');
   String get tabPurchase => t('Saye', 'Purchase');
   String get tabClients => t('Kwastomomi', 'Clients');
-
-  String get todaySales => t('Cinikin Yau', 'Today Sales');
-  String get todayProfit => t('Ribar Yau (WAC)', 'Today Profit (WAC)');
-  String get todayExpenses => t('Kashe Kuɗin Yau', 'Today Expenses');
-  String get clientDebt => t('Bashin Kwastomomi', 'Client Debt');
-  String get supplierDebt => t('Bashin Suppliers', 'Supplier Debt');
-  String get lowStock => t('Ƙananan Kaya', 'Low Stock');
-  String get itemsWord => t('iri', 'items');
-
-  String get quickActions => t('Ayyuka Masu Sauri', 'Quick Actions');
-  String get addSales => t('Add Sales', 'Add Sales');
-  String get addItems => t('Add Items', 'Add Items');
-  String get addPurchase => t('Add Purchase', 'Add Purchase');
-  String get addClient => t('Add Client', 'Add Client');
-  String get expensesBtn => t('Kashe Kuɗi', 'Expenses');
-  String get adminBtn => t('Gudanarwa & Sync', 'Admin & Sync');
-
   String get cancel => t('Soke', 'Cancel');
   String get save => t('Ajiye', 'Save');
   String get close => t('Rufe', 'Close');
@@ -136,9 +108,7 @@ class _RootGateState extends State<_RootGate> {
   StaffUser? _user;
   @override
   Widget build(BuildContext context) {
-    if (_user == null) {
-      return PinLockScreen(tr: widget.tr, onToggleLang: widget.onToggleLang, onAuthenticated: (u) => setState(() => _user = u));
-    }
+    if (_user == null) return PinLockScreen(tr: widget.tr, onToggleLang: widget.onToggleLang, onAuthenticated: (u) => setState(() => _user = u));
     return MainShell(user: _user!, tr: widget.tr, onToggleLang: widget.onToggleLang, onLogout: () => setState(() => _user = null));
   }
 }
@@ -166,7 +136,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
   Future<void> _submit() async {
     final pin = _pinCtrl.text.trim();
     if (pin.length < 4) {
-      setState(() => _error = widget.tr.pinLenErr);
+      setState(() => _error = widget.tr.t('Shigar da PIN aƙalla lambobi 4', 'Enter at least 4 digits'));
       return;
     }
     setState(() { _loading = true; _error = null; });
@@ -174,7 +144,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
       final user = await AmanaDb.instance.authenticatePin(pin);
       if (!mounted) return;
       if (user == null) {
-        setState(() { _error = widget.tr.pinBadErr; _loading = false; });
+        setState(() { _error = widget.tr.t('PIN ba daidai ba ne.', 'Invalid PIN.'); _loading = false; });
       } else {
         widget.onAuthenticated(user);
       }
@@ -192,12 +162,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
         backgroundColor: Colors.transparent,
         foregroundColor: const Color(0xFF0D6E4F),
         elevation: 0,
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ActionChip(avatar: const Icon(Icons.translate, size: 18), label: Text(tr.en ? 'Hausa' : 'English'), onPressed: widget.onToggleLang),
-          ),
-        ],
+        actions: [Padding(padding: const EdgeInsets.only(right: 12), child: ActionChip(avatar: const Icon(Icons.translate, size: 18), label: Text(tr.en ? 'Hausa' : 'English'), onPressed: widget.onToggleLang))],
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -227,16 +192,12 @@ class _PinLockScreenState extends State<PinLockScreen> {
                   ),
                   if (_error != null) ...[const SizedBox(height: 10), Text(_error!, style: const TextStyle(color: Colors.red))],
                   const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: FilledButton.icon(onPressed: _loading ? null : _submit, icon: const Icon(Icons.lock_open), label: Text(_loading ? tr.checking : tr.signIn)),
-                  ),
-                  const SizedBox(height: 14),
+                  SizedBox(width: double.infinity, height: 48, child: FilledButton.icon(onPressed: _loading ? null : _submit, icon: const Icon(Icons.lock_open), label: Text(_loading ? tr.checking : tr.signIn))),
+                  const SizedBox(height: 12),
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(color: const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(8)),
-                    child: Text(tr.defaultPinHint, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF1B5E20))),
+                    child: Text(tr.t('PIN na farko na Admin: 1234', 'Default Admin PIN: 1234'), style: const TextStyle(fontSize: 12, color: Color(0xFF1B5E20))),
                   ),
                 ]),
               ),
@@ -263,19 +224,9 @@ class _MainShellState extends State<MainShell> {
   int _tick = 0;
   void _refresh() => setState(() => _tick++);
 
-  void _openAdminPage({int initialTab = 0}) {
+  void _openAdmin({int initialTab = 0}) {
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => AdminSettingsPage(
-        user: widget.user,
-        tr: widget.tr,
-        initialTab: initialTab,
-        onToggleLang: widget.onToggleLang,
-        onChanged: _refresh,
-        onLogout: () {
-          Navigator.of(context).pop();
-          widget.onLogout();
-        },
-      ),
+      builder: (_) => AdminSettingsPage(user: widget.user, tr: widget.tr, initialTab: initialTab, onToggleLang: widget.onToggleLang, onChanged: _refresh, onLogout: () { Navigator.of(context).pop(); widget.onLogout(); }),
     ));
   }
 
@@ -283,10 +234,10 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final tr = widget.tr;
     final pages = [
-      DashboardTab(key: ValueKey('d_${_tick}_${tr.en}'), user: widget.user, tr: tr, onNavigate: (i) => setState(() => _tab = i), onOpenAdmin: (t) => _openAdminPage(initialTab: t)),
-      SalesTab(key: ValueKey('s_${_tick}_${tr.en}'), user: widget.user, tr: tr, onSaleCompleted: _refresh),
+      DashboardTab(key: ValueKey('d_${_tick}_${tr.en}'), user: widget.user, tr: tr, onNavigate: (i) => setState(() => _tab = i), onOpenAdmin: (t) => _openAdmin(initialTab: t)),
+      InvoiceTab(key: ValueKey('s_${_tick}_${tr.en}'), isSale: true, user: widget.user, tr: tr, onDone: _refresh),
       ItemsTab(key: ValueKey('i_${_tick}_${tr.en}'), user: widget.user, tr: tr, onChanged: _refresh),
-      PurchaseTab(key: ValueKey('p_${_tick}_${tr.en}'), user: widget.user, tr: tr, onChanged: _refresh),
+      InvoiceTab(key: ValueKey('p_${_tick}_${tr.en}'), isSale: false, user: widget.user, tr: tr, onDone: _refresh),
       ClientsTab(key: ValueKey('c_${_tick}_${tr.en}'), user: widget.user, tr: tr, onChanged: _refresh),
     ];
 
@@ -298,8 +249,8 @@ class _MainShellState extends State<MainShell> {
         ]),
         actions: [
           TextButton(onPressed: widget.onToggleLang, style: TextButton.styleFrom(foregroundColor: Colors.white), child: Text(tr.en ? 'HA' : 'EN', style: const TextStyle(fontWeight: FontWeight.bold))),
-          IconButton(tooltip: tr.adminBtn, icon: const Icon(Icons.settings), onPressed: () => _openAdminPage(initialTab: 0)),
-          IconButton(tooltip: tr.t('Fita', 'Logout'), icon: const Icon(Icons.logout), onPressed: widget.onLogout),
+          IconButton(icon: const Icon(Icons.settings), onPressed: () => _openAdmin(initialTab: 0)),
+          IconButton(icon: const Icon(Icons.logout), onPressed: widget.onLogout),
         ],
       ),
       body: pages[_tab],
@@ -350,15 +301,15 @@ class _DashboardTabState extends State<DashboardTab> {
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(14), children: [
         Wrap(spacing: 10, runSpacing: 10, children: [
-          _card(tr.todaySales, fmtMoney(s.todaySales), Icons.trending_up, const Color(0xFF0D6E4F)),
-          if (widget.user.role != StaffRole.cashier) _card(tr.todayProfit, fmtMoney(s.todayProfit), Icons.monetization_on, Colors.blue.shade700),
-          _card(tr.todayExpenses, fmtMoney(s.todayExpenses), Icons.receipt_long, Colors.orange.shade800),
-          _card(tr.clientDebt, fmtMoney(s.totalReceivables), Icons.people_alt, Colors.red.shade700),
-          _card(tr.supplierDebt, fmtMoney(s.totalPayables), Icons.local_shipping, Colors.purple.shade700),
-          _card(tr.lowStock, '${s.lowStockCount} ${tr.itemsWord}', Icons.warning_amber, Colors.amber.shade800),
+          _card(tr.t('Cinikin Yau', 'Today Sales'), fmtMoney(s.todaySales), Icons.trending_up, const Color(0xFF0D6E4F)),
+          if (widget.user.role != StaffRole.cashier) _card(tr.t('Ribar Yau (WAC)', 'Today Profit'), fmtMoney(s.todayProfit), Icons.monetization_on, Colors.blue.shade700),
+          _card(tr.t('Kashe Kuɗin Yau', 'Today Expenses'), fmtMoney(s.todayExpenses), Icons.receipt_long, Colors.orange.shade800),
+          _card(tr.t('Bashin Kwastomomi', 'Client Debt'), fmtMoney(s.totalReceivables), Icons.people_alt, Colors.red.shade700),
+          _card(tr.t('Bashin Suppliers', 'Supplier Debt'), fmtMoney(s.totalPayables), Icons.local_shipping, Colors.purple.shade700),
+          _card(tr.t('Ƙananan Kaya', 'Low Stock'), '${s.lowStockCount}', Icons.warning_amber, Colors.amber.shade800),
         ]),
         const SizedBox(height: 16),
-        Text(tr.quickActions, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        Text(tr.t('Ayyuka Masu Sauri', 'Quick Actions'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
         GridView.count(
           crossAxisCount: 2,
@@ -368,12 +319,12 @@ class _DashboardTabState extends State<DashboardTab> {
           crossAxisSpacing: 10,
           childAspectRatio: 2.2,
           children: [
-            FilledButton.icon(onPressed: () => widget.onNavigate(1), icon: const Icon(Icons.point_of_sale), label: Text(tr.addSales)),
-            FilledButton.tonalIcon(onPressed: () => widget.onNavigate(2), icon: const Icon(Icons.add_box), label: Text(tr.addItems)),
-            FilledButton.tonalIcon(onPressed: () => widget.onNavigate(3), icon: const Icon(Icons.shopping_cart_checkout), label: Text(tr.addPurchase)),
-            FilledButton.tonalIcon(onPressed: () => widget.onNavigate(4), icon: const Icon(Icons.person_add), label: Text(tr.addClient)),
-            OutlinedButton.icon(onPressed: () => widget.onOpenAdmin(0), icon: const Icon(Icons.money_off), label: Text(tr.expensesBtn)),
-            OutlinedButton.icon(onPressed: () => widget.onOpenAdmin(2), icon: const Icon(Icons.cloud_sync), label: Text('${tr.adminBtn} (${s.pendingSyncCount})')),
+            FilledButton.icon(onPressed: () => widget.onNavigate(1), icon: const Icon(Icons.point_of_sale), label: const Text('Add Sales')),
+            FilledButton.tonalIcon(onPressed: () => widget.onNavigate(2), icon: const Icon(Icons.add_box), label: const Text('Add Items')),
+            FilledButton.tonalIcon(onPressed: () => widget.onNavigate(3), icon: const Icon(Icons.shopping_cart_checkout), label: const Text('Add Purchase')),
+            FilledButton.tonalIcon(onPressed: () => widget.onNavigate(4), icon: const Icon(Icons.person_add), label: const Text('Add Client')),
+            OutlinedButton.icon(onPressed: () => widget.onOpenAdmin(0), icon: const Icon(Icons.money_off), label: Text(tr.t('Kashe Kuɗi', 'Expenses'))),
+            OutlinedButton.icon(onPressed: () => widget.onOpenAdmin(2), icon: const Icon(Icons.cloud_sync), label: Text('Sync (${s.pendingSyncCount})')),
           ],
         ),
       ]),
@@ -384,422 +335,309 @@ class _DashboardTabState extends State<DashboardTab> {
     final w = (MediaQuery.of(context).size.width - 38) / 2;
     return SizedBox(
       width: w < 150 ? double.infinity : w,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(i, color: c, size: 22),
-            const SizedBox(height: 8),
-            Text(t, style: const TextStyle(fontSize: 12, color: Colors.black54)),
-            Text(v, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: c)),
-          ]),
-        ),
-      ),
+      child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(i, color: c, size: 22),
+        const SizedBox(height: 8),
+        Text(t, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+        Text(v, style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: c)),
+      ]))),
     );
   }
 }
 
 // ============================================================================
-// SEARCHABLE PICKERS: CLIENT & SUPPLIER
+// SHARED INVOICE BUILDER FOR BOTH "ADD SALE" AND "ADD PURCHASE"
 // ============================================================================
-Future<Customer?> pickClientDialog(BuildContext context, AppStrings tr, StaffUser actor, {bool includeWalkIn = true}) async {
-  String q = '';
-  List<Customer> list = await AmanaDb.instance.getCustomers();
-  if (!context.mounted) return null;
-  return showDialog<Customer?>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setD) => AlertDialog(
-        title: Text(tr.t('Zaɓi Kwastoma (Search Client)', 'Select / Search Client')),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 360,
-          child: Column(children: [
-            TextField(
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: tr.t('Rubuta sunan kwastoma ko waya...', 'Search client name or phone...'),
-                prefixIcon: const Icon(Icons.search),
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-              onChanged: (v) async {
-                q = v;
-                final res = await AmanaDb.instance.getCustomers(query: q);
-                if (ctx.mounted) setD(() => list = res);
-              },
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ListView(children: [
-                if (includeWalkIn)
-                  ListTile(
-                    leading: const Icon(Icons.person_outline),
-                    title: Text(tr.t('Walk-in (Babu Suna)', 'Walk-in Client')),
-                    onTap: () => Navigator.pop(ctx, Customer(id: null, name: 'Walk-in', phone: '', address: '', createdAt: '')),
-                  ),
-                ...list.map((c) => ListTile(
-                      leading: const Icon(Icons.person, color: Color(0xFF0D6E4F)),
-                      title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('${c.phone} • ${tr.t("Bashi", "Debt")}: ${fmtMoney(c.balanceDue)}'),
-                      onTap: () => Navigator.pop(ctx, c),
-                    )),
-              ]),
-            ),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-          FilledButton.tonalIcon(
-            icon: const Icon(Icons.person_add),
-            label: Text(tr.addClient),
-            onPressed: () async {
-              final n = TextEditingController(text: q), p = TextEditingController(), a = TextEditingController();
-              final created = await showDialog<Customer>(
-                context: ctx,
-                builder: (dCtx) => AlertDialog(
-                  title: Text(tr.addClient),
-                  content: Column(mainAxisSize: MainAxisSize.min, children: [
-                    TextField(controller: n, decoration: InputDecoration(labelText: tr.t('Suna', 'Client Name'))),
-                    TextField(controller: p, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr.t('Waya', 'Phone'))),
-                    TextField(controller: a, decoration: InputDecoration(labelText: tr.t('Adireshi', 'Address'))),
-                  ]),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr.cancel)),
-                    FilledButton(onPressed: () async {
-                      if (n.text.trim().isEmpty) return;
-                      final saved = await AmanaDb.instance.saveCustomerAndReturn(
-                        Customer(name: n.text.trim(), phone: p.text.trim(), address: a.text.trim(), createdAt: DateTime.now().toIso8601String()),
-                        actor,
-                      );
-                      if (dCtx.mounted) Navigator.pop(dCtx, saved);
-                    }, child: Text(tr.save)),
-                  ],
-                ),
-              );
-              if (created != null && ctx.mounted) Navigator.pop(ctx, created);
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-Future<Supplier?> pickSupplierDialog(BuildContext context, AppStrings tr, StaffUser actor) async {
-  String q = '';
-  List<Supplier> list = await AmanaDb.instance.getSuppliers();
-  if (!context.mounted) return null;
-  return showDialog<Supplier?>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setD) => AlertDialog(
-        title: Text(tr.t('Zaɓi Supplier (Search Supplier)', 'Select / Search Supplier')),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 360,
-          child: Column(children: [
-            TextField(
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: tr.t('Rubuta sunan supplier ko waya...', 'Search supplier name or phone...'),
-                prefixIcon: const Icon(Icons.search),
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-              onChanged: (v) async {
-                q = v;
-                final res = await AmanaDb.instance.getSuppliers(query: q);
-                if (ctx.mounted) setD(() => list = res);
-              },
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ListView(children: [
-                ListTile(
-                  leading: const Icon(Icons.store_mall_directory_outlined),
-                  title: Text(tr.t('Cash / Walk-in Supplier', 'Cash / Walk-in Supplier')),
-                  onTap: () => Navigator.pop(ctx, Supplier(id: 0, name: 'Cash / Walk-in', phone: '', address: '', createdAt: '')),
-                ),
-                ...list.map((s) => ListTile(
-                      leading: const Icon(Icons.local_shipping, color: Color(0xFF0D6E4F)),
-                      title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('${s.phone} • ${tr.t("Bashi", "Owed")}: ${fmtMoney(s.balanceOwed)}'),
-                      onTap: () => Navigator.pop(ctx, s),
-                    )),
-              ]),
-            ),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-          FilledButton.tonalIcon(
-            icon: const Icon(Icons.person_add),
-            label: Text(tr.t('Ƙara Supplier', 'Add Supplier')),
-            onPressed: () async {
-              final n = TextEditingController(text: q), p = TextEditingController(), a = TextEditingController();
-              final created = await showDialog<Supplier>(
-                context: ctx,
-                builder: (dCtx) => AlertDialog(
-                  title: Text(tr.t('Ƙara Supplier', 'Add Supplier')),
-                  content: Column(mainAxisSize: MainAxisSize.min, children: [
-                    TextField(controller: n, decoration: InputDecoration(labelText: tr.t('Suna', 'Name'))),
-                    TextField(controller: p, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr.t('Waya', 'Phone'))),
-                    TextField(controller: a, decoration: InputDecoration(labelText: tr.t('Adireshi', 'Address'))),
-                  ]),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr.cancel)),
-                    FilledButton(onPressed: () async {
-                      if (n.text.trim().isEmpty) return;
-                      final saved = await AmanaDb.instance.saveSupplierAndReturn(
-                        Supplier(name: n.text.trim(), phone: p.text.trim(), address: a.text.trim(), createdAt: DateTime.now().toIso8601String()),
-                        actor,
-                      );
-                      if (dCtx.mounted) Navigator.pop(dCtx, saved);
-                    }, child: Text(tr.save)),
-                  ],
-                ),
-              );
-              if (created != null && ctx.mounted) Navigator.pop(ctx, created);
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-// ============================================================================
-// 1. SALES TAB (ADD SALE WITH CLIENT SEARCH, ITEM SEARCH, DATE/TIME & INVOICE)
-// ============================================================================
-class SalesTab extends StatefulWidget {
+class InvoiceTab extends StatefulWidget {
+  final bool isSale;
   final StaffUser user;
   final AppStrings tr;
-  final VoidCallback onSaleCompleted;
-  const SalesTab({super.key, required this.user, required this.tr, required this.onSaleCompleted});
+  final VoidCallback onDone;
+  const InvoiceTab({super.key, required this.isSale, required this.user, required this.tr, required this.onDone});
   @override
-  State<SalesTab> createState() => _SalesTabState();
+  State<InvoiceTab> createState() => _InvoiceTabState();
 }
 
-class _SalesTabState extends State<SalesTab> {
-  int _sub = 0; // 0: Add Sales, 1: Sales History
-  List<Product> _products = [];
-  List<SaleRecord> _sales = [];
+class _InvoiceTabState extends State<InvoiceTab> {
+  int _sub = 0; // 0: Live Invoice Builder, 1: History, 2: Suppliers (purchase only)
   final List<CartLine> _cart = [];
-  String _itemQuery = '';
-  String _histQuery = '';
-  Customer? _selectedClient;
-  DateTime _saleDate = DateTime.now();
+  List<SaleRecord> _sales = [];
+  List<PurchaseOrderRecord> _pos = [];
+  List<Supplier> _suppliers = [];
+  List<Product> _itemSuggestions = [];
+
+  final _partyCtrl = TextEditingController();
   final _invCtrl = TextEditingController();
+  final _itemCtrl = TextEditingController();
+  final _qtyCtrl = TextEditingController(text: '1');
+  final _priceCtrl = TextEditingController();
+
+  Customer? _selClient;
+  Supplier? _selSupplier;
+  Product? _selProd;
+  DateTime _date = DateTime.now();
+  String _histQuery = '';
 
   @override
   void initState() {
     super.initState();
-    _invCtrl.text = 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
+    _resetInvNo();
     _load();
+  }
+
+  void _resetInvNo() {
+    final stamp = DateTime.now().millisecondsSinceEpoch.toString().substring(6);
+    _invCtrl.text = widget.isSale ? 'INV-$stamp' : 'PINV-$stamp';
   }
 
   @override
   void dispose() {
+    _partyCtrl.dispose();
     _invCtrl.dispose();
+    _itemCtrl.dispose();
+    _qtyCtrl.dispose();
+    _priceCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    final list = await AmanaDb.instance.getProducts(query: _itemQuery);
-    final sales = await AmanaDb.instance.getSales(query: _histQuery);
-    if (mounted) setState(() { _products = list; _sales = sales; });
+    if (widget.isSale) {
+      final sales = await AmanaDb.instance.getSales(query: _histQuery);
+      if (mounted) setState(() => _sales = sales);
+    } else {
+      final pos = await AmanaDb.instance.getPurchaseOrders(query: _histQuery);
+      final sups = await AmanaDb.instance.getSuppliers();
+      if (mounted) setState(() { _pos = pos; _suppliers = sups; });
+    }
   }
 
-  void _addToCart(Product prod) {
-    if (prod.stockQty <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.tr.t('${prod.name} ya ƙare!', '${prod.name} is out of stock!'))));
-      return;
+  Future<void> _pickParty() async {
+    final tr = widget.tr;
+    String q = '';
+    if (widget.isSale) {
+      var list = await AmanaDb.instance.getCustomers();
+      if (!mounted) return;
+      final picked = await showDialog<Customer>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+          title: Text(tr.t('Zaɓi Client', 'Select Client')),
+          content: SizedBox(width: double.maxFinite, height: 300, child: Column(children: [
+            TextField(autofocus: true, decoration: InputDecoration(hintText: tr.t('Nemo...', 'Search...'), prefixIcon: const Icon(Icons.search), isDense: true, border: const OutlineInputBorder()), onChanged: (v) async {
+              q = v;
+              final r = await AmanaDb.instance.getCustomers(query: q);
+              if (ctx.mounted) setD(() => list = r);
+            }),
+            const SizedBox(height: 8),
+            Expanded(child: ListView(children: list.map((c) => ListTile(title: Text(c.name), subtitle: Text('${c.phone} • ${fmtMoney(c.balanceDue)}'), onTap: () => Navigator.pop(ctx, c))).toList())),
+          ])),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel))],
+        )),
+      );
+      if (picked != null && mounted) setState(() { _selClient = picked; _partyCtrl.text = picked.name; });
+    } else {
+      var list = await AmanaDb.instance.getSuppliers();
+      if (!mounted) return;
+      final picked = await showDialog<Supplier>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+          title: Text(tr.t('Zaɓi Supplier', 'Select Supplier')),
+          content: SizedBox(width: double.maxFinite, height: 300, child: Column(children: [
+            TextField(autofocus: true, decoration: InputDecoration(hintText: tr.t('Nemo...', 'Search...'), prefixIcon: const Icon(Icons.search), isDense: true, border: const OutlineInputBorder()), onChanged: (v) async {
+              q = v;
+              final r = await AmanaDb.instance.getSuppliers(query: q);
+              if (ctx.mounted) setD(() => list = r);
+            }),
+            const SizedBox(height: 8),
+            Expanded(child: ListView(children: list.map((s) => ListTile(title: Text(s.name), subtitle: Text('${s.phone} • ${fmtMoney(s.balanceOwed)}'), onTap: () => Navigator.pop(ctx, s))).toList())),
+          ])),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel))],
+        )),
+      );
+      if (picked != null && mounted) setState(() { _selSupplier = picked; _partyCtrl.text = picked.name; });
     }
+  }
+
+  Future<void> _pickItemDialog() async {
+    final tr = widget.tr;
+    var list = await AmanaDb.instance.getProducts();
+    if (!mounted) return;
+    final p = await showDialog<Product>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+        title: Text(tr.t('Nemo Kaya', 'Search Item')),
+        content: SizedBox(width: double.maxFinite, height: 300, child: Column(children: [
+          TextField(autofocus: true, decoration: InputDecoration(hintText: tr.t('Sunan kaya...', 'Item name...'), prefixIcon: const Icon(Icons.search), isDense: true, border: const OutlineInputBorder()), onChanged: (v) async {
+            final r = await AmanaDb.instance.getProducts(query: v);
+            if (ctx.mounted) setD(() => list = r);
+          }),
+          const SizedBox(height: 8),
+          Expanded(child: ListView.builder(itemCount: list.length, itemBuilder: (_, i) {
+            final item = list[i];
+            return ListTile(title: Text(item.name), subtitle: Text('${fmtQty(item.stockQty)} ${item.unit} • ${fmtMoney(widget.isSale ? item.sellPrice : item.wacCost)}'), onTap: () => Navigator.pop(ctx, item));
+          })),
+        ])),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel))],
+      )),
+    );
+    if (p != null && mounted) _fillItem(p);
+  }
+
+  void _fillItem(Product p) {
     setState(() {
-      final idx = _cart.indexWhere((c) => c.product.id == prod.id);
-      if (idx >= 0) {
-        if (_cart[idx].qty + 1 <= prod.stockQty) _cart[idx].qty += 1;
-      } else {
-        _cart.add(CartLine(product: prod, qty: 1, unitPrice: prod.sellPrice, unitCost: prod.wacCost));
-      }
+      _selProd = p;
+      _itemCtrl.text = p.name;
+      _priceCtrl.text = (widget.isSale ? p.sellPrice : p.wacCost).toStringAsFixed(0);
+      _itemSuggestions = [];
     });
   }
 
-  double get _subTotal => _cart.fold(0, (s, l) => s + l.lineTotal);
-  double get _cnt => _cart.fold(0, (s, l) => s + l.qty);
-
-  Future<void> _pickSaleClient() async {
-    final picked = await pickClientDialog(context, widget.tr, widget.user);
-    if (picked != null && mounted) {
-      setState(() => _selectedClient = picked.id == null ? null : picked);
+  void _addLine() {
+    final tr = widget.tr;
+    final name = _itemCtrl.text.trim();
+    final qty = parseNum(_qtyCtrl.text);
+    final price = parseNum(_priceCtrl.text);
+    if (name.isEmpty || qty <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr.t('Shigar da sunan kaya da Qty!', 'Enter item name and Qty!'))));
+      return;
     }
+    final prod = _selProd ?? Product(id: 0, sku: 'NEW', name: name, unit: 'pcs', stockQty: 999999, wacCost: price, sellPrice: price, updatedAt: '');
+    if (widget.isSale && prod.id != null && prod.id! > 0) {
+      final used = _cart.where((c) => c.product.id == prod.id).fold<double>(0, (s, c) => s + c.qty);
+      if (used + qty > prod.stockQty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr.t('Kayan sun gaza a sito (${fmtQty(prod.stockQty)})!', 'Exceeds stock (${fmtQty(prod.stockQty)})!'))));
+        return;
+      }
+    }
+    setState(() {
+      _cart.add(CartLine(product: prod, qty: qty, unitPrice: widget.isSale ? price : (prod.sellPrice > 0 ? prod.sellPrice : price), unitCost: widget.isSale ? prod.wacCost : price));
+      _selProd = null;
+      _itemCtrl.clear();
+      _qtyCtrl.text = '1';
+      _priceCtrl.clear();
+      _itemSuggestions = [];
+    });
   }
 
-  Future<void> _checkoutModal() async {
+  double get _total => _cart.fold(0, (s, l) => s + (widget.isSale ? l.lineTotal : l.lineCostTotal));
+
+  Future<void> _editRow(int i) async {
+    final tr = widget.tr;
+    final l = _cart[i];
+    final qCtrl = TextEditingController(text: fmtQty(l.qty));
+    final pCtrl = TextEditingController(text: (widget.isSale ? l.unitPrice : l.unitCost).toStringAsFixed(0));
+    await showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: Text('${i + 1}. ${l.product.name}'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: qCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty')),
+        TextField(controller: pCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: widget.isSale ? 'Price' : 'Cost')),
+      ]),
+      actions: [
+        TextButton(style: TextButton.styleFrom(foregroundColor: Colors.red), onPressed: () { setState(() => _cart.removeAt(i)); Navigator.pop(ctx); }, child: Text(tr.t('Goge', 'Remove'))),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+        FilledButton(onPressed: () {
+          final q = parseNum(qCtrl.text), p = parseNum(pCtrl.text);
+          if (q <= 0) return;
+          setState(() { l.qty = q; if (widget.isSale) l.unitPrice = p; else l.unitCost = p; });
+          Navigator.pop(ctx);
+        }, child: Text(tr.save)),
+      ],
+    ));
+  }
+
+  Future<void> _submitInvoice() async {
     final tr = widget.tr;
     final discCtrl = TextEditingController(text: '0');
-    final paidCtrl = TextEditingController(text: _subTotal.toStringAsFixed(0));
+    final paidCtrl = TextEditingController(text: _total.toStringAsFixed(0));
     String method = 'Cash';
+    bool recvNow = true;
 
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          final disc = parseNum(discCtrl.text);
-          final total = (_subTotal - disc) < 0 ? 0.0 : (_subTotal - disc);
-          final paid = parseNum(paidCtrl.text);
-          final debt = (total - paid) > 0 ? (total - paid) : 0.0;
-          return Padding(
-            padding: EdgeInsets.only(left: 16, right: 16, top: 16, bottom: MediaQuery.of(ctx).viewInsets.bottom + 16),
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(tr.t('Kammala Ciniki (Invoice)', 'Complete Sale & Invoice'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.person_search, size: 18),
-                      label: Text(_selectedClient?.name ?? tr.t('Walk-in', 'Walk-in Client'), overflow: TextOverflow.ellipsis),
-                      onPressed: () async {
-                        final picked = await pickClientDialog(ctx, tr, widget.user);
-                        if (picked != null) {
-                          setState(() => _selectedClient = picked.id == null ? null : picked);
-                          setS(() {});
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_month, size: 18),
-                    label: Text(fmtDateTime(_saleDate), style: const TextStyle(fontSize: 12)),
-                    onPressed: () async {
-                      final dt = await pickDateTime(ctx, _saleDate);
-                      if (dt != null) {
-                        setState(() => _saleDate = dt);
-                        setS(() {});
-                      }
-                    },
-                  ),
-                ]),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _invCtrl,
-                  decoration: InputDecoration(labelText: tr.t('Lambar Invoice', 'Invoice Number'), border: const OutlineInputBorder(), isDense: true),
-                ),
-                const Divider(),
-                ..._cart.map((l) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l.product.name),
-                      subtitle: Text('${l.qty} x ${fmtMoney(l.unitPrice)}'),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: () {
-                          setState(() => l.qty > 1 ? l.qty -= 1 : _cart.remove(l));
-                          setS(() => paidCtrl.text = (_subTotal - parseNum(discCtrl.text)).clamp(0, double.infinity).toStringAsFixed(0));
-                        }),
-                        IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: () {
-                          if (l.qty + 1 <= l.product.stockQty) {
-                            setState(() => l.qty += 1);
-                            setS(() => paidCtrl.text = (_subTotal - parseNum(discCtrl.text)).clamp(0, double.infinity).toStringAsFixed(0));
-                          }
-                        }),
-                      ]),
-                    )),
-                const Divider(),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
+        final disc = widget.isSale ? parseNum(discCtrl.text) : 0.0;
+        final finalTotal = (_total - disc) < 0 ? 0.0 : (_total - disc);
+        final paid = parseNum(paidCtrl.text);
+        final bal = (finalTotal - paid) > 0 ? (finalTotal - paid) : 0.0;
+        return Padding(
+          padding: EdgeInsets.only(left: 16, right: 16, top: 16, bottom: MediaQuery.of(ctx).viewInsets.bottom + 16),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(widget.isSale ? tr.t('Kammala Sales Invoice', 'Complete Sales Invoice') : tr.t('Kammala Purchase Invoice', 'Complete Purchase Invoice'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              if (widget.isSale) ...[
                 Row(children: [
                   Expanded(child: TextField(controller: discCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Ragi', 'Discount'), border: const OutlineInputBorder()), onChanged: (_) => setS(() {}))),
-                  const SizedBox(width: 10),
-                  Expanded(child: TextField(controller: paidCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('An Biya', 'Amount Paid'), border: const OutlineInputBorder()), onChanged: (_) => setS(() {}))),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: paidCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('An Biya', 'Paid'), border: const OutlineInputBorder()), onChanged: (_) => setS(() {}))),
                 ]),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  children: ['Cash', 'Transfer', 'POS Card', 'Credit'].map((m) => ChoiceChip(
-                    label: Text(m == 'Credit' ? tr.t('Bashi', 'Credit') : m),
-                    selected: method == m,
-                    onSelected: (_) => setS(() {
-                      method = m;
-                      paidCtrl.text = m == 'Credit' ? '0' : total.toStringAsFixed(0);
-                    }),
-                  )).toList(),
-                ),
-                const SizedBox(height: 10),
-                Text('${tr.t("Jimilla", "Total")}: ${fmtMoney(total)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                if (debt > 0) Text('${tr.t("Bashi", "Debt")}: ${fmtMoney(debt)}', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _cart.isEmpty ? null : () async {
-                    try {
-                      final res = await AmanaDb.instance.checkoutSale(
-                        cart: List.from(_cart),
-                        discount: disc,
-                        amountPaid: paid,
-                        paymentMethod: method,
-                        customer: _selectedClient,
-                        saleDate: _saleDate,
-                        invoiceNo: _invCtrl.text,
-                        actor: widget.user,
-                      );
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, children: ['Cash', 'Transfer', 'POS Card', 'Credit'].map((m) => ChoiceChip(label: Text(m == 'Credit' ? tr.t('Bashi', 'Credit') : m), selected: method == m, onSelected: (_) => setS(() { method = m; paidCtrl.text = m == 'Credit' ? '0' : finalTotal.toStringAsFixed(0); }))).toList()),
+              ] else ...[
+                TextField(controller: paidCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Kuɗin da aka Biya', 'Amount Paid'), border: const OutlineInputBorder()), onChanged: (_) => setS(() {})),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(tr.t('Karɓi kaya nan take (WAC)', 'Receive Stock Now (WAC)')), value: recvNow, onChanged: (v) => setS(() => recvNow = v)),
+              ],
+              const SizedBox(height: 8),
+              Text('${tr.t("Jimilla", "Total Amount")}: ${fmtMoney(finalTotal)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              if (bal > 0) Text('${tr.t("Bashi", "Balance")}: ${fmtMoney(bal)}', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                icon: const Icon(Icons.check_circle),
+                label: Text(tr.t('Tabbatar & Buga Invoice', 'Confirm & Print Invoice')),
+                onPressed: () async {
+                  try {
+                    if (widget.isSale) {
+                      final res = await AmanaDb.instance.checkoutSale(cart: List.from(_cart), discount: disc, amountPaid: paid, paymentMethod: method, customer: _selClient, clientName: _partyCtrl.text, saleDate: _date, invoiceNo: _invCtrl.text, actor: widget.user);
                       if (!ctx.mounted) return;
                       Navigator.pop(ctx);
-                      setState(() {
-                        _cart.clear();
-                        _saleDate = DateTime.now();
-                        _invCtrl.text = 'INV-${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}';
-                      });
+                      setState(() { _cart.clear(); _selClient = null; _partyCtrl.clear(); _date = DateTime.now(); _resetInvNo(); });
                       await _load();
-                      widget.onSaleCompleted();
+                      widget.onDone();
                       if (!mounted) return;
-                      await showReceiptOptionsDialog(context, tr, res.sale, res.items);
-                    } catch (e) {
+                      await _showPdfDialog(isSale: true, sale: res.sale, saleItems: res.items);
+                    } else {
+                      final res = await AmanaDb.instance.createPurchaseOrder(supplier: _selSupplier, supplierName: _partyCtrl.text, items: List.from(_cart), amountPaid: paid, receiveNow: recvNow, purchaseDate: _date, invoiceNo: _invCtrl.text, actor: widget.user);
                       if (!ctx.mounted) return;
-                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+                      Navigator.pop(ctx);
+                      setState(() { _cart.clear(); _selSupplier = null; _partyCtrl.clear(); _date = DateTime.now(); _resetInvNo(); });
+                      await _load();
+                      widget.onDone();
+                      if (!mounted) return;
+                      await _showPdfDialog(isSale: false, po: res.po, poItems: res.items);
                     }
-                  },
-                  icon: const Icon(Icons.check_circle),
-                  label: Text(tr.t('Tabbatar & Fitar da Invoice', 'Confirm & Print Invoice')),
-                ),
-              ]),
-            ),
-          );
-        },
-      ),
+                  } catch (e) {
+                    if (!ctx.mounted) return;
+                    ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+                  }
+                },
+              ),
+            ]),
+          ),
+        );
+      }),
     );
   }
 
-  Future<void> _refundDialog(SaleRecord s) async {
+  Future<void> _showPdfDialog({required bool isSale, SaleRecord? sale, List<SaleItemRecord>? saleItems, PurchaseOrderRecord? po, List<PurchaseOrderItemRecord>? poItems}) async {
     final tr = widget.tr;
-    final pin = TextEditingController();
+    final shop = await AmanaDb.instance.getShopSettings();
+    if (!mounted) return;
+    ReceiptPaper paper = ReceiptPaper.a4;
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Refund ${s.receiptNo}'),
-        content: TextField(controller: pin, obscureText: true, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Shigar da Admin PIN', 'Enter Admin PIN'))),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+        title: Text(isSale ? 'Sales Invoice: ${sale!.receiptNo}' : 'Purchase Invoice: ${po!.poNumber}'),
+        content: Wrap(spacing: 6, children: [
+          ChoiceChip(label: const Text('A4 Invoice'), selected: paper == ReceiptPaper.a4, onSelected: (_) => setD(() => paper = ReceiptPaper.a4)),
+          ChoiceChip(label: const Text('80mm'), selected: paper == ReceiptPaper.thermal80, onSelected: (_) => setD(() => paper = ReceiptPaper.thermal80)),
+          if (isSale) ChoiceChip(label: const Text('58mm'), selected: paper == ReceiptPaper.thermal58, onSelected: (_) => setD(() => paper = ReceiptPaper.thermal58)),
+        ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
-              try {
-                final admin = await AmanaDb.instance.verifyAdminPin(pin.text);
-                if (admin == null) throw Exception(tr.t('PIN ɗin ba na Admin ba ne!', 'Invalid Admin PIN!'));
-                await AmanaDb.instance.refundSale(saleId: s.id!, adminApprover: admin);
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx);
-                await _load();
-                widget.onSaleCompleted();
-              } catch (e) {
-                if (!ctx.mounted) return;
-                ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
-              }
-            },
-            child: Text(tr.t('Tabbatar Refund', 'Confirm Refund')),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.close)),
+          OutlinedButton.icon(icon: const Icon(Icons.share), label: const Text('PDF'), onPressed: () => isSale ? ReceiptService.shareReceipt(paper: paper, shop: shop, sale: sale!, items: saleItems!) : ReceiptService.sharePurchaseInvoice(paper: paper, shop: shop, po: po!, items: poItems!)),
+          FilledButton.icon(icon: const Icon(Icons.print), label: Text(tr.t('Buga', 'Print')), onPressed: () => isSale ? ReceiptService.printReceipt(paper: paper, shop: shop, sale: sale!, items: saleItems!) : ReceiptService.printPurchaseInvoice(paper: paper, shop: shop, po: po!, items: poItems!)),
         ],
-      ),
+      )),
     );
   }
 
@@ -808,207 +646,296 @@ class _SalesTabState extends State<SalesTab> {
     final tr = widget.tr;
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
         child: SegmentedButton<int>(
           segments: [
-            ButtonSegment(value: 0, label: Text(tr.addSales)),
-            ButtonSegment(value: 1, label: Text(tr.t('Tarihin Ciniki & Invoice', 'Sales & Invoices'))),
+            ButtonSegment(value: 0, label: Text(widget.isSale ? 'Add Sales' : 'Add Purchase')),
+            ButtonSegment(value: 1, label: Text(tr.t('Tarihi', 'History'))),
+            if (!widget.isSale) const ButtonSegment(value: 2, label: Text('Suppliers')),
           ],
           selected: {_sub},
           onSelectionChanged: (s) => setState(() => _sub = s.first),
         ),
       ),
-      if (_sub == 0) ...[
+      if (_sub == 0)
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Card(
+                elevation: 2,
+                clipBehavior: Clip.antiAlias,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Container(
+                    color: const Color(0xFFE8F5E9),
+                    padding: const EdgeInsets.all(10),
+                    child: Column(children: [
+                      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                        Text(widget.isSale ? 'SALES INVOICE' : 'PURCHASE INVOICE', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0D6E4F))),
+                        SizedBox(width: 135, child: TextField(controller: _invCtrl, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold), decoration: const InputDecoration(labelText: 'Invoice', border: OutlineInputBorder(), isDense: true, filled: true, fillColor: Colors.white))),
+                      ]),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _partyCtrl,
+                            onChanged: (_) => setState(() { _selClient = null; _selSupplier = null; }),
+                            decoration: InputDecoration(
+                              labelText: widget.isSale ? tr.t('Sunan Client (ko 🔍)', 'Client Name (or 🔍)') : tr.t('Sunan Supplier (ko 🔍)', 'Supplier Name (or 🔍)'),
+                              border: const OutlineInputBorder(),
+                              isDense: true,
+                              filled: true,
+                              fillColor: Colors.white,
+                              suffixIcon: IconButton(icon: const Icon(Icons.search, color: Color(0xFF0D6E4F)), onPressed: _pickParty),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: InkWell(
+                            onTap: () async { final dt = await pickDateTime(context, _date); if (dt != null && mounted) setState(() => _date = dt); },
+                            child: InputDecorator(decoration: const InputDecoration(labelText: 'Date / Time', border: OutlineInputBorder(), isDense: true, filled: true, fillColor: Colors.white), child: Text(fmtDateTime(_date), style: const TextStyle(fontSize: 11))),
+                          ),
+                        ),
+                      ]),
+                    ]),
+                  ),
+                  Container(
+                    color: const Color(0xFF0D6E4F),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    child: Row(children: [
+                      const Expanded(flex: 1, child: Text('S/N', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                      const Expanded(flex: 4, child: Text('Item', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                      const Expanded(flex: 2, child: Text('Qty', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                      Expanded(flex: 3, child: Text(widget.isSale ? 'Price' : 'Cost', textAlign: TextAlign.right, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                      const Expanded(flex: 3, child: Text('Total', textAlign: TextAlign.right, style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12))),
+                    ]),
+                  ),
+                  if (_cart.isEmpty)
+                    Padding(padding: const EdgeInsets.all(14), child: Text(tr.t('Shigar da sunan kaya, Qty da farashi a ƙasa.', 'Enter Item name, Qty & Price below.'), textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54, fontSize: 12)))
+                  else
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _cart.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final l = _cart[i];
+                        final p = widget.isSale ? l.unitPrice : l.unitCost;
+                        return InkWell(
+                          onTap: () => _editRow(i),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                            child: Row(children: [
+                              Expanded(flex: 1, child: Text('${i + 1}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12))),
+                              Expanded(flex: 4, child: Text(l.product.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+                              Expanded(flex: 2, child: Text(fmtQty(l.qty), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12))),
+                              Expanded(flex: 3, child: Text(fmtPlainMoney(p), textAlign: TextAlign.right, style: const TextStyle(fontSize: 11))),
+                              Expanded(flex: 3, child: Text(fmtPlainMoney(l.qty * p), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+                            ]),
+                          ),
+                        );
+                      },
+                    ),
+                  Container(
+                    color: const Color(0xFFF7F9F8),
+                    padding: const EdgeInsets.all(10),
+                    child: Column(children: [
+                      TextField(
+                        controller: _itemCtrl,
+                        onChanged: (v) async {
+                          _selProd = null;
+                          if (v.trim().isEmpty) { setState(() => _itemSuggestions = []); return; }
+                          final r = await AmanaDb.instance.getProducts(query: v);
+                          if (mounted) setState(() => _itemSuggestions = r.take(4).toList());
+                        },
+                        decoration: InputDecoration(
+                          labelText: tr.t('Sunan Kaya (rubuta ko 🔍)', 'Item Name (type or 🔍)'),
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                          filled: true,
+                          fillColor: Colors.white,
+                          suffixIcon: IconButton(icon: const Icon(Icons.search, color: Color(0xFF0D6E4F)), onPressed: _pickItemDialog),
+                        ),
+                      ),
+                      if (_itemSuggestions.isNotEmpty)
+                        Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: Colors.grey.shade300)),
+                          child: Column(children: _itemSuggestions.map((p) => ListTile(dense: true, title: Text(p.name, style: const TextStyle(fontSize: 13)), subtitle: Text('${fmtQty(p.stockQty)} • ${fmtMoney(widget.isSale ? p.sellPrice : p.wacCost)}', style: const TextStyle(fontSize: 11)), onTap: () => _fillItem(p))).toList()),
+                        ),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Expanded(flex: 2, child: TextField(controller: _qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty', border: OutlineInputBorder(), isDense: true, filled: true, fillColor: Colors.white))),
+                        const SizedBox(width: 8),
+                        Expanded(flex: 3, child: TextField(controller: _priceCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: widget.isSale ? 'Price (₦)' : 'Cost (₦)', border: const OutlineInputBorder(), isDense: true, filled: true, fillColor: Colors.white))),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(onPressed: _addLine, icon: const Icon(Icons.add, size: 18), label: Text(tr.t('Ƙara', 'Add'))),
+                      ]),
+                    ]),
+                  ),
+                  Container(
+                    color: const Color(0xFFE8F5E9),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Text(tr.t('Jimillar Kuɗi:', 'Total Amount:'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      Text(fmtMoney(_total), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: Color(0xFF0D6E4F))),
+                    ]),
+                  ),
+                ]),
+              ),
+              const SizedBox(height: 10),
+              if (_cart.isNotEmpty)
+                SizedBox(height: 48, child: FilledButton.icon(icon: const Icon(Icons.receipt_long), label: Text('${tr.t("Ajiye & Buga Invoice", "Save & Print Invoice")} (${fmtMoney(_total)})'), onPressed: _submitInvoice)),
+            ]),
+          ),
+        )
+      else if (_sub == 1) ...[
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-          child: Column(children: [
-            Row(children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.person_search, size: 18),
-                  label: Text(
-                    _selectedClient == null
-                        ? tr.t('Nemo Kwastoma (Client)', 'Search Client')
-                        : '${_selectedClient!.name} (${fmtMoney(_selectedClient!.balanceDue)})',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onPressed: _pickSaleClient,
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.calendar_month, size: 18),
-                label: Text(fmtDateTime(_saleDate), style: const TextStyle(fontSize: 12)),
-                onPressed: () async {
-                  final dt = await pickDateTime(context, _saleDate);
-                  if (dt != null && mounted) setState(() => _saleDate = dt);
-                },
-              ),
-            ]),
-            const SizedBox(height: 6),
-            Row(children: [
-              Expanded(
-                flex: 3,
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: tr.t('Nemo kaya (Items)...', 'Search items...'),
-                    prefixIcon: const Icon(Icons.search),
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  onChanged: (v) { _itemQuery = v; _load(); },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: TextField(
-                  controller: _invCtrl,
-                  decoration: InputDecoration(
-                    labelText: tr.t('Invoice', 'Invoice'),
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-            ]),
-          ]),
+          padding: const EdgeInsets.all(10),
+          child: TextField(decoration: InputDecoration(hintText: tr.t('Nemo ta Invoice, Suna, Kaya ko Date...', 'Search Invoice, Name, Item or Date...'), prefixIcon: const Icon(Icons.search), border: const OutlineInputBorder(), isDense: true), onChanged: (v) { _histQuery = v; _load(); }),
         ),
         Expanded(
-          child: _products.isEmpty
-              ? Center(child: Text(tr.t('Babu kaya tukuna. Je "Kaya" ka ƙara.', 'No items yet. Go to "Items" to add.')))
-              : ListView.builder(
-                  itemCount: _products.length,
+          child: widget.isSale
+              ? ListView.builder(
+                  itemCount: _sales.length,
                   itemBuilder: (_, i) {
-                    final p = _products[i];
+                    final s = _sales[i];
+                    final ref = s.status == 'refunded';
                     return Card(
-                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                       child: ListTile(
-                        title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('SKU: ${p.sku} • ${tr.t("Sito", "Stock")}: ${p.stockQty} ${p.unit}'),
-                        trailing: FilledButton.tonal(onPressed: () => _addToCart(p), child: Text('${fmtMoney(p.sellPrice)} +')),
+                        title: Text('${s.receiptNo} • ${fmtMoney(s.total)}', style: TextStyle(fontWeight: FontWeight.bold, decoration: ref ? TextDecoration.lineThrough : null)),
+                        subtitle: Text('${s.customerName} • ${s.paymentMethod}\n${fmtIso(s.createdAt)}${ref ? " • REFUNDED" : ""}'),
+                        isThreeLine: true,
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(icon: const Icon(Icons.print), onPressed: () async {
+                            final items = await AmanaDb.instance.getSaleItems(s.id!);
+                            if (!mounted) return;
+                            await _showPdfDialog(isSale: true, sale: s, saleItems: items);
+                          }),
+                          if (!ref)
+                            IconButton(icon: const Icon(Icons.undo, color: Colors.red), onPressed: () async {
+                              final pin = TextEditingController();
+                              await showDialog(context: context, builder: (ctx) => AlertDialog(
+                                title: Text('Refund ${s.receiptNo}'),
+                                content: TextField(controller: pin, obscureText: true, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Admin PIN')),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+                                  FilledButton(style: FilledButton.styleFrom(backgroundColor: Colors.red), onPressed: () async {
+                                    try {
+                                      final adm = await AmanaDb.instance.verifyAdminPin(pin.text);
+                                      if (adm == null) throw Exception('Invalid Admin PIN');
+                                      await AmanaDb.instance.refundSale(saleId: s.id!, adminApprover: adm);
+                                      if (!ctx.mounted) return;
+                                      Navigator.pop(ctx);
+                                      await _load();
+                                      widget.onDone();
+                                    } catch (e) {
+                                      if (!ctx.mounted) return;
+                                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
+                                    }
+                                  }, child: const Text('Refund')),
+                                ],
+                              ));
+                            }),
+                        ]),
+                      ),
+                    );
+                  },
+                )
+              : ListView.builder(
+                  itemCount: _pos.length,
+                  itemBuilder: (_, i) {
+                    final po = _pos[i];
+                    return Card(
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      child: ListTile(
+                        title: Text('${po.poNumber} • ${po.supplierName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('${fmtMoney(po.totalAmount)} • ${po.status.toUpperCase()}\n${fmtIso(po.createdAt)}'),
+                        isThreeLine: true,
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                          IconButton(icon: const Icon(Icons.print), onPressed: () async {
+                            final items = await AmanaDb.instance.getPurchaseOrderItems(po.id!);
+                            if (!mounted) return;
+                            await _showPdfDialog(isSale: false, po: po, poItems: items);
+                          }),
+                          if (po.status == 'pending' && widget.user.role != StaffRole.cashier)
+                            FilledButton(onPressed: () async { await AmanaDb.instance.receivePurchaseOrder(po.id!, widget.user); await _load(); widget.onDone(); }, child: Text(tr.t('Karɓi', 'Receive'))),
+                        ]),
                       ),
                     );
                   },
                 ),
         ),
-        if (_cart.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.all(12),
-            color: const Color(0xFF0D6E4F),
-            child: Row(children: [
-              Expanded(child: Text('${tr.t("Kwando", "Cart")}: ${_cnt.toStringAsFixed(0)} • ${fmtMoney(_subTotal)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF0D6E4F)),
-                onPressed: _checkoutModal,
-                child: Text(tr.t('Biya / Invoice', 'Pay / Invoice')),
-              ),
-            ]),
-          ),
-      ] else ...[
-        Padding(
-          padding: const EdgeInsets.all(10),
-          child: TextField(
-            decoration: InputDecoration(
-              hintText: tr.t('Nemo ta Invoice, Client, Item ko Date...', 'Search Invoice, Client, Item or Date...'),
-              prefixIcon: const Icon(Icons.search),
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-            onChanged: (v) { _histQuery = v; _load(); },
-          ),
-        ),
+      ] else
         Expanded(
-          child: ListView.builder(
-            itemCount: _sales.length,
-            itemBuilder: (_, i) {
-              final s = _sales[i];
-              final ref = s.status == 'refunded';
-              return Card(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                child: ListTile(
-                  title: Text('${s.receiptNo} • ${fmtMoney(s.total)}', style: TextStyle(fontWeight: FontWeight.bold, decoration: ref ? TextDecoration.lineThrough : null)),
-                  subtitle: Text('${s.customerName} • ${s.paymentMethod}\n${fmtIso(s.createdAt)}${ref ? " • REFUNDED" : ""}'),
-                  isThreeLine: true,
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    IconButton(icon: const Icon(Icons.print), onPressed: () async {
-                      final items = await AmanaDb.instance.getSaleItems(s.id!);
-                      if (!mounted) return;
-                      await showReceiptOptionsDialog(context, tr, s, items);
-                    }),
-                    if (!ref) IconButton(icon: const Icon(Icons.undo, color: Colors.red), onPressed: () => _refundDialog(s)),
+          child: Scaffold(
+            floatingActionButton: FloatingActionButton.extended(
+              onPressed: () async {
+                final n = TextEditingController(), p = TextEditingController(), a = TextEditingController();
+                await showDialog(context: context, builder: (ctx) => AlertDialog(
+                  title: const Text('Add Supplier'),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextField(controller: n, decoration: InputDecoration(labelText: tr.t('Suna', 'Name'))),
+                    TextField(controller: p, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr.t('Waya', 'Phone'))),
+                    TextField(controller: a, decoration: InputDecoration(labelText: tr.t('Adireshi', 'Address'))),
                   ]),
-                ),
-              );
-            },
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+                    FilledButton(onPressed: () async {
+                      if (n.text.trim().isEmpty) return;
+                      await AmanaDb.instance.saveSupplier(Supplier(name: n.text.trim(), phone: p.text.trim(), address: a.text.trim(), createdAt: DateTime.now().toIso8601String()), widget.user);
+                      if (!ctx.mounted) return;
+                      Navigator.pop(ctx);
+                      await _load();
+                    }, child: Text(tr.save)),
+                  ],
+                ));
+              },
+              icon: const Icon(Icons.person_add),
+              label: const Text('Add Supplier'),
+            ),
+            body: ListView.builder(
+              padding: const EdgeInsets.only(bottom: 80),
+              itemCount: _suppliers.length,
+              itemBuilder: (_, i) {
+                final s = _suppliers[i];
+                return Card(
+                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: ListTile(
+                    title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('${s.phone} • ${fmtMoney(s.balanceOwed)}'),
+                    trailing: s.balanceOwed > 0
+                        ? FilledButton.tonal(
+                            onPressed: () async {
+                              final c = TextEditingController(text: s.balanceOwed.toStringAsFixed(0));
+                              await showDialog(context: context, builder: (ctx) => AlertDialog(
+                                title: Text('Pay ${s.name}'),
+                                content: TextField(controller: c, keyboardType: TextInputType.number),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+                                  FilledButton(onPressed: () async { await AmanaDb.instance.paySupplier(supplierId: s.id!, amount: parseNum(c.text), actor: widget.user); if (!ctx.mounted) return; Navigator.pop(ctx); await _load(); widget.onDone(); }, child: const Text('Pay')),
+                                ],
+                              ));
+                            },
+                            child: Text(tr.t('Biya', 'Pay')),
+                          )
+                        : null,
+                  ),
+                );
+              },
+            ),
           ),
         ),
-      ],
     ]);
   }
 }
 
-Future<void> showReceiptOptionsDialog(BuildContext context, AppStrings tr, SaleRecord sale, List<SaleItemRecord> items) async {
-  final shop = await AmanaDb.instance.getShopSettings();
-  if (!context.mounted) return;
-  ReceiptPaper paper = ReceiptPaper.a4;
-  await showDialog(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setD) => AlertDialog(
-        title: Text('${tr.t("Sales Invoice", "Sales Invoice")}: ${sale.receiptNo}'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${tr.t("Kwastoma", "Client")}: ${sale.customerName}'),
-          Text('${tr.t("Lokaci", "Date")}: ${fmtIso(sale.createdAt)}'),
-          Text('${tr.t("Jimilla", "Total")}: ${fmtMoney(sale.total)} | ${tr.t("An biya", "Paid")}: ${fmtMoney(sale.amountPaid)}'),
-          const SizedBox(height: 10),
-          Wrap(spacing: 6, children: [
-            ChoiceChip(label: const Text('A4 Invoice'), selected: paper == ReceiptPaper.a4, onSelected: (_) => setD(() => paper = ReceiptPaper.a4)),
-            ChoiceChip(label: const Text('80mm'), selected: paper == ReceiptPaper.thermal80, onSelected: (_) => setD(() => paper = ReceiptPaper.thermal80)),
-            ChoiceChip(label: const Text('58mm'), selected: paper == ReceiptPaper.thermal58, onSelected: (_) => setD(() => paper = ReceiptPaper.thermal58)),
-          ]),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.close)),
-          OutlinedButton.icon(onPressed: () => ReceiptService.shareReceipt(paper: paper, shop: shop, sale: sale, items: items), icon: const Icon(Icons.share), label: Text(tr.t('Aika PDF', 'Share PDF'))),
-          FilledButton.icon(onPressed: () => ReceiptService.printReceipt(paper: paper, shop: shop, sale: sale, items: items), icon: const Icon(Icons.print), label: Text(tr.t('Buga', 'Print'))),
-        ],
-      ),
-    ),
-  );
-}
-
-Future<void> showPurchaseInvoiceDialog(BuildContext context, AppStrings tr, PurchaseOrderRecord po, List<PurchaseOrderItemRecord> items) async {
-  final shop = await AmanaDb.instance.getShopSettings();
-  if (!context.mounted) return;
-  ReceiptPaper paper = ReceiptPaper.a4;
-  await showDialog(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setD) => AlertDialog(
-        title: Text('${tr.t("Purchase Invoice", "Purchase Invoice")}: ${po.poNumber}'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Supplier: ${po.supplierName}'),
-          Text('${tr.t("Lokaci", "Date")}: ${fmtIso(po.createdAt)}'),
-          Text('${tr.t("Jimilla", "Total")}: ${fmtMoney(po.totalAmount)} | ${tr.t("An biya", "Paid")}: ${fmtMoney(po.amountPaid)}'),
-          const SizedBox(height: 10),
-          Wrap(spacing: 6, children: [
-            ChoiceChip(label: const Text('A4 Invoice'), selected: paper == ReceiptPaper.a4, onSelected: (_) => setD(() => paper = ReceiptPaper.a4)),
-            ChoiceChip(label: const Text('80mm'), selected: paper == ReceiptPaper.thermal80, onSelected: (_) => setD(() => paper = ReceiptPaper.thermal80)),
-          ]),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.close)),
-          OutlinedButton.icon(onPressed: () => ReceiptService.sharePurchaseInvoice(paper: paper, shop: shop, po: po, items: items), icon: const Icon(Icons.share), label: Text(tr.t('Aika PDF', 'Share PDF'))),
-          FilledButton.icon(onPressed: () => ReceiptService.printPurchaseInvoice(paper: paper, shop: shop, po: po, items: items), icon: const Icon(Icons.print), label: Text(tr.t('Buga', 'Print'))),
-        ],
-      ),
-    ),
-  );
-}
-
 // ============================================================================
-// 2. ITEMS TAB (ONLY PRODUCTS: ADD ITEM, EDIT ITEM, STOCK & WAC)
+// ITEMS, CLIENTS & ADMIN PAGES
 // ============================================================================
 class ItemsTab extends StatefulWidget {
   final StaffUser user;
@@ -1043,506 +970,59 @@ class _ItemsTabState extends State<ItemsTab> {
     final qty = TextEditingController(text: existing?.stockQty.toString() ?? '0');
     final cost = TextEditingController(text: existing?.wacCost.toString() ?? '0');
     final sell = TextEditingController(text: existing?.sellPrice.toString() ?? '0');
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? tr.addItems : tr.t('Gyara Kaya', 'Edit Item')),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: sku, decoration: const InputDecoration(labelText: 'SKU')),
-            TextField(controller: name, decoration: InputDecoration(labelText: tr.t('Sunan Kaya', 'Item Name'))),
-            TextField(controller: unit, decoration: InputDecoration(labelText: tr.t('Ma\'auni (pcs/kg)', 'Unit (pcs/kg)'))),
-            if (existing == null) ...[
-              TextField(controller: qty, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Adadi na Farko', 'Initial Stock'))),
-              TextField(controller: cost, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Farashin Saye', 'Cost Price'))),
-            ],
-            TextField(controller: sell, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Farashin Sayarwa', 'Selling Price'))),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-          FilledButton(onPressed: () async {
-            if (name.text.trim().isEmpty) return;
-            await AmanaDb.instance.saveProduct(Product(
-              id: existing?.id, sku: sku.text.trim(), name: name.text.trim(),
-              unit: unit.text.trim().isEmpty ? 'pcs' : unit.text.trim(),
-              stockQty: existing?.stockQty ?? parseNum(qty.text),
-              wacCost: existing?.wacCost ?? parseNum(cost.text),
-              sellPrice: parseNum(sell.text), updatedAt: DateTime.now().toIso8601String(),
-            ), widget.user);
-            if (!ctx.mounted) return;
-            Navigator.pop(ctx);
-            await _load();
-            widget.onChanged();
-          }, child: Text(tr.save)),
+    await showDialog(context: context, builder: (ctx) => AlertDialog(
+      title: Text(existing == null ? 'Add Items' : tr.t('Gyara Kaya', 'Edit Item')),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: sku, decoration: const InputDecoration(labelText: 'SKU')),
+        TextField(controller: name, decoration: InputDecoration(labelText: tr.t('Sunan Kaya', 'Item Name'))),
+        TextField(controller: unit, decoration: const InputDecoration(labelText: 'Unit')),
+        if (existing == null) ...[
+          TextField(controller: qty, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Adadi', 'Stock'))),
+          TextField(controller: cost, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Farashin Saye', 'Cost'))),
         ],
-      ),
-    );
+        TextField(controller: sell, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Farashin Sayarwa', 'Price'))),
+      ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+        FilledButton(onPressed: () async {
+          if (name.text.trim().isEmpty) return;
+          await AmanaDb.instance.saveProduct(Product(id: existing?.id, sku: sku.text.trim(), name: name.text.trim(), unit: unit.text.trim().isEmpty ? 'pcs' : unit.text.trim(), stockQty: existing?.stockQty ?? parseNum(qty.text), wacCost: existing?.wacCost ?? parseNum(cost.text), sellPrice: parseNum(sell.text), updatedAt: DateTime.now().toIso8601String()), widget.user);
+          if (!ctx.mounted) return;
+          Navigator.pop(ctx);
+          await _load();
+          widget.onChanged();
+        }, child: Text(tr.save)),
+      ],
+    ));
   }
 
   @override
   Widget build(BuildContext context) {
     final tr = widget.tr;
     return Scaffold(
-      floatingActionButton: _canEdit ? FloatingActionButton.extended(onPressed: () => _itemDialog(), icon: const Icon(Icons.add), label: Text(tr.addItems)) : null,
+      floatingActionButton: _canEdit ? FloatingActionButton.extended(onPressed: () => _itemDialog(), icon: const Icon(Icons.add), label: const Text('Add Items')) : null,
       body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.all(10),
-          child: TextField(
-            decoration: InputDecoration(hintText: tr.t('Nemo kaya...', 'Search items...'), prefixIcon: const Icon(Icons.search), border: const OutlineInputBorder()),
-            onChanged: (v) { _query = v; _load(); },
-          ),
-        ),
-        Expanded(
-          child: _products.isEmpty
-              ? Center(child: Text(tr.t('Babu kaya tukuna.', 'No items yet.')))
-              : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 80),
-                  itemCount: _products.length,
-                  itemBuilder: (_, i) {
-                    final p = _products[i];
-                    return Card(
-                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      child: ListTile(
-                        title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('${tr.t("Sito", "Stock")}: ${p.stockQty} ${p.unit} • WAC: ${fmtMoney(p.wacCost)} • ${tr.t("Sayarwa", "Sell")}: ${fmtMoney(p.sellPrice)}'),
-                        trailing: _canEdit ? IconButton(icon: const Icon(Icons.edit), onPressed: () => _itemDialog(existing: p)) : null,
-                      ),
-                    );
-                  },
-                ),
-        ),
+        Padding(padding: const EdgeInsets.all(10), child: TextField(decoration: InputDecoration(hintText: tr.t('Nemo kaya...', 'Search items...'), prefixIcon: const Icon(Icons.search), border: const OutlineInputBorder()), onChanged: (v) { _query = v; _load(); })),
+        Expanded(child: ListView.builder(
+          padding: const EdgeInsets.only(bottom: 80),
+          itemCount: _products.length,
+          itemBuilder: (_, i) {
+            final p = _products[i];
+            return Card(
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: ListTile(
+                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text('${fmtQty(p.stockQty)} ${p.unit} • WAC: ${fmtMoney(p.wacCost)} • ${fmtMoney(p.sellPrice)}'),
+                trailing: _canEdit ? IconButton(icon: const Icon(Icons.edit), onPressed: () => _itemDialog(existing: p)) : null,
+              ),
+            );
+          },
+        )),
       ]),
     );
   }
 }
 
-// ============================================================================
-// 3. PURCHASE TAB (ADD PURCHASE WITH SUPPLIER SEARCH, ITEM SEARCH, DATE/TIME & INVOICE)
-// ============================================================================
-class PurchaseTab extends StatefulWidget {
-  final StaffUser user;
-  final AppStrings tr;
-  final VoidCallback onChanged;
-  const PurchaseTab({super.key, required this.user, required this.tr, required this.onChanged});
-  @override
-  State<PurchaseTab> createState() => _PurchaseTabState();
-}
-
-class _PurchaseTabState extends State<PurchaseTab> {
-  int _sub = 0; // 0: Add Purchase, 1: Purchase History, 2: Suppliers
-  List<Product> _products = [];
-  List<PurchaseOrderRecord> _pos = [];
-  List<Supplier> _suppliers = [];
-  final List<CartLine> _cart = [];
-  String _itemQuery = '';
-  String _histQuery = '';
-  String _supQuery = '';
-  Supplier? _selectedSupplier;
-  DateTime _purchaseDate = DateTime.now();
-  final _invCtrl = TextEditingController();
-  bool get _canEdit => widget.user.role != StaffRole.cashier;
-
-  @override
-  void initState() {
-    super.initState();
-    _invCtrl.text = 'PINV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _invCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final p = await AmanaDb.instance.getProducts(query: _itemQuery);
-    final po = await AmanaDb.instance.getPurchaseOrders(query: _histQuery);
-    final s = await AmanaDb.instance.getSuppliers(query: _supQuery);
-    if (mounted) setState(() { _products = p; _pos = po; _suppliers = s; });
-  }
-
-  Future<void> _pickSupplier() async {
-    final picked = await pickSupplierDialog(context, widget.tr, widget.user);
-    if (picked != null && mounted) {
-      setState(() => _selectedSupplier = (picked.id == 0) ? null : picked);
-    }
-  }
-
-  Future<void> _addItemToPurchaseDialog(Product prod) async {
-    final tr = widget.tr;
-    final qtyCtrl = TextEditingController(text: '1');
-    final costCtrl = TextEditingController(text: prod.wacCost.toStringAsFixed(0));
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${tr.addPurchase}: ${prod.name}'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('${tr.t("Sito yanzu", "Current Stock")}: ${prod.stockQty} ${prod.unit} • WAC: ${fmtMoney(prod.wacCost)}'),
-          const SizedBox(height: 8),
-          TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Adadi (Qty)', 'Quantity'))),
-          TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Farashin Saye (Unit Cost)', 'Unit Purchase Cost'))),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-          FilledButton(
-            onPressed: () {
-              final q = parseNum(qtyCtrl.text);
-              final c = parseNum(costCtrl.text);
-              if (q <= 0) return;
-              setState(() {
-                final idx = _cart.indexWhere((l) => l.product.id == prod.id);
-                if (idx >= 0) {
-                  _cart[idx].qty += q;
-                  _cart[idx].unitCost = c;
-                } else {
-                  _cart.add(CartLine(product: prod, qty: q, unitPrice: prod.sellPrice, unitCost: c));
-                }
-              });
-              Navigator.pop(ctx);
-            },
-            child: Text(tr.save),
-          ),
-        ],
-      ),
-    );
-  }
-
-  double get _cartTotal => _cart.fold(0, (s, l) => s + l.lineCostTotal);
-
-  Future<void> _completePurchaseModal() async {
-    final tr = widget.tr;
-    final paidCtrl = TextEditingController(text: _cartTotal.toStringAsFixed(0));
-    bool recvNow = true;
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          final paid = parseNum(paidCtrl.text);
-          final owed = (_cartTotal - paid) > 0 ? (_cartTotal - paid) : 0.0;
-          return Padding(
-            padding: EdgeInsets.only(left: 16, right: 16, top: 16, bottom: MediaQuery.of(ctx).viewInsets.bottom + 16),
-            child: SingleChildScrollView(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(tr.t('Kammala Saye (Purchase Invoice)', 'Complete Purchase & Invoice'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.local_shipping, size: 18),
-                      label: Text(_selectedSupplier?.name ?? tr.t('Cash / Walk-in', 'Cash Supplier'), overflow: TextOverflow.ellipsis),
-                      onPressed: () async {
-                        final picked = await pickSupplierDialog(ctx, tr, widget.user);
-                        if (picked != null) {
-                          setState(() => _selectedSupplier = picked.id == 0 ? null : picked);
-                          setS(() {});
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_month, size: 18),
-                    label: Text(fmtDateTime(_purchaseDate), style: const TextStyle(fontSize: 12)),
-                    onPressed: () async {
-                      final dt = await pickDateTime(ctx, _purchaseDate);
-                      if (dt != null) {
-                        setState(() => _purchaseDate = dt);
-                        setS(() {});
-                      }
-                    },
-                  ),
-                ]),
-                const SizedBox(height: 8),
-                TextField(controller: _invCtrl, decoration: InputDecoration(labelText: tr.t('Lambar Invoice', 'Invoice Number'), border: const OutlineInputBorder(), isDense: true)),
-                const Divider(),
-                ..._cart.map((l) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l.product.name),
-                      subtitle: Text('${l.qty} x ${fmtMoney(l.unitCost)}'),
-                      trailing: IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red), onPressed: () {
-                        setState(() => _cart.remove(l));
-                        setS(() => paidCtrl.text = _cartTotal.toStringAsFixed(0));
-                      }),
-                    )),
-                const Divider(),
-                TextField(controller: paidCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Kuɗin da aka Biya', 'Amount Paid'), border: const OutlineInputBorder()), onChanged: (_) => setS(() {})),
-                SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(tr.t('Karɓi kaya nan take (Sabunta Sito & WAC)', 'Receive Stock Now (Update WAC)')), value: recvNow, onChanged: (v) => setS(() => recvNow = v)),
-                Text('${tr.t("Jimilla", "Total")}: ${fmtMoney(_cartTotal)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                if (owed > 0) Text('${tr.t("Ragowar Bashi", "Balance Owed")}: ${fmtMoney(owed)}', style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _cart.isEmpty ? null : () async {
-                    try {
-                      final res = await AmanaDb.instance.createPurchaseOrder(
-                        supplier: _selectedSupplier,
-                        items: List.from(_cart),
-                        amountPaid: paid,
-                        receiveNow: recvNow,
-                        purchaseDate: _purchaseDate,
-                        invoiceNo: _invCtrl.text,
-                        actor: widget.user,
-                      );
-                      if (!ctx.mounted) return;
-                      Navigator.pop(ctx);
-                      setState(() {
-                        _cart.clear();
-                        _purchaseDate = DateTime.now();
-                        _invCtrl.text = 'PINV-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-                      });
-                      await _load();
-                      widget.onChanged();
-                      if (!mounted) return;
-                      await showPurchaseInvoiceDialog(context, tr, res.po, res.items);
-                    } catch (e) {
-                      if (!ctx.mounted) return;
-                      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
-                    }
-                  },
-                  icon: const Icon(Icons.check_circle),
-                  label: Text(tr.t('Ajiye Saye & Fitar da Invoice', 'Save Purchase & Invoice')),
-                ),
-              ]),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _addSupplierDialog() async {
-    final tr = widget.tr;
-    final name = TextEditingController(), phone = TextEditingController(), addr = TextEditingController();
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr.t('Sabon Supplier', 'Add Supplier')),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, decoration: InputDecoration(labelText: tr.t('Suna', 'Name'))),
-          TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr.t('Waya', 'Phone'))),
-          TextField(controller: addr, decoration: InputDecoration(labelText: tr.t('Adireshi', 'Address'))),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-          FilledButton(onPressed: () async {
-            if (name.text.trim().isEmpty) return;
-            await AmanaDb.instance.saveSupplier(Supplier(name: name.text.trim(), phone: phone.text.trim(), address: addr.text.trim(), createdAt: DateTime.now().toIso8601String()), widget.user);
-            if (!ctx.mounted) return;
-            Navigator.pop(ctx);
-            await _load();
-            widget.onChanged();
-          }, child: Text(tr.save)),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tr = widget.tr;
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-        child: SegmentedButton<int>(
-          segments: [
-            ButtonSegment(value: 0, label: Text(tr.addPurchase)),
-            ButtonSegment(value: 1, label: Text(tr.t('Tarihi', 'History'))),
-            const ButtonSegment(value: 2, label: Text('Suppliers')),
-          ],
-          selected: {_sub},
-          onSelectionChanged: (s) => setState(() => _sub = s.first),
-        ),
-      ),
-      Expanded(
-        child: _sub == 0
-            ? Column(children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-                  child: Column(children: [
-                    Row(children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          icon: const Icon(Icons.local_shipping, size: 18),
-                          label: Text(_selectedSupplier?.name ?? tr.t('Nemo Supplier', 'Search Supplier'), overflow: TextOverflow.ellipsis),
-                          onPressed: _pickSupplier,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.calendar_month, size: 18),
-                        label: Text(fmtDateTime(_purchaseDate), style: const TextStyle(fontSize: 12)),
-                        onPressed: () async {
-                          final dt = await pickDateTime(context, _purchaseDate);
-                          if (dt != null && mounted) setState(() => _purchaseDate = dt);
-                        },
-                      ),
-                    ]),
-                    const SizedBox(height: 6),
-                    Row(children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          decoration: InputDecoration(hintText: tr.t('Nemo kaya (Items)...', 'Search items...'), prefixIcon: const Icon(Icons.search), border: const OutlineInputBorder(), isDense: true),
-                          onChanged: (v) { _itemQuery = v; _load(); },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: _invCtrl,
-                          decoration: InputDecoration(labelText: tr.t('Invoice', 'Invoice'), border: const OutlineInputBorder(), isDense: true),
-                        ),
-                      ),
-                    ]),
-                  ]),
-                ),
-                Expanded(
-                  child: _products.isEmpty
-                      ? Center(child: Text(tr.t('Fara ƙara kaya a shafin Items tukuna.', 'Add items in Items tab first.')))
-                      : ListView.builder(
-                          itemCount: _products.length,
-                          itemBuilder: (_, i) {
-                            final p = _products[i];
-                            return Card(
-                              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                              child: ListTile(
-                                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text('${tr.t("Sito", "Stock")}: ${p.stockQty} ${p.unit} • WAC: ${fmtMoney(p.wacCost)}'),
-                                trailing: _canEdit ? FilledButton.tonal(onPressed: () => _addItemToPurchaseDialog(p), child: Text(tr.t('+ Saya', '+ Buy'))) : null,
-                              ),
-                            );
-                          },
-                        ),
-                ),
-                if (_cart.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    color: const Color(0xFF0D6E4F),
-                    child: Row(children: [
-                      Expanded(child: Text('${_cart.length} ${tr.itemsWord} • ${fmtMoney(_cartTotal)}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF0D6E4F)),
-                        onPressed: _completePurchaseModal,
-                        child: Text(tr.t('Ajiye / Invoice', 'Save / Invoice')),
-                      ),
-                    ]),
-                  ),
-              ])
-            : _sub == 1
-                ? Column(children: [
-                    Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: TextField(
-                        decoration: InputDecoration(
-                          hintText: tr.t('Nemo ta Invoice, Supplier, Item ko Date...', 'Search Invoice, Supplier, Item or Date...'),
-                          prefixIcon: const Icon(Icons.search),
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        onChanged: (v) { _histQuery = v; _load(); },
-                      ),
-                    ),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: _pos.length,
-                        itemBuilder: (_, i) {
-                          final po = _pos[i];
-                          return Card(
-                            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            child: ListTile(
-                              title: Text('${po.poNumber} • ${po.supplierName}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                              subtitle: Text('${tr.t("Jimilla", "Total")}: ${fmtMoney(po.totalAmount)} • ${po.status.toUpperCase()}\n${fmtIso(po.createdAt)}'),
-                              isThreeLine: true,
-                              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                IconButton(
-                                  icon: const Icon(Icons.print),
-                                  onPressed: () async {
-                                    final items = await AmanaDb.instance.getPurchaseOrderItems(po.id!);
-                                    if (!mounted) return;
-                                    await showPurchaseInvoiceDialog(context, tr, po, items);
-                                  },
-                                ),
-                                if (po.status == 'pending' && _canEdit)
-                                  FilledButton(
-                                    onPressed: () async {
-                                      await AmanaDb.instance.receivePurchaseOrder(po.id!, widget.user);
-                                      await _load();
-                                      widget.onChanged();
-                                    },
-                                    child: Text(tr.t('Karɓi', 'Receive')),
-                                  ),
-                              ]),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ])
-                : Scaffold(
-                    floatingActionButton: _canEdit ? FloatingActionButton.extended(onPressed: _addSupplierDialog, icon: const Icon(Icons.person_add), label: Text(tr.t('Ƙara Supplier', 'Add Supplier'))) : null,
-                    body: Column(children: [
-                      Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: TextField(
-                          decoration: InputDecoration(hintText: tr.t('Nemo supplier...', 'Search suppliers...'), prefixIcon: const Icon(Icons.search), border: const OutlineInputBorder(), isDense: true),
-                          onChanged: (v) { _supQuery = v; _load(); },
-                        ),
-                      ),
-                      Expanded(
-                        child: ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 80),
-                          itemCount: _suppliers.length,
-                          itemBuilder: (_, i) {
-                            final s = _suppliers[i];
-                            return Card(
-                              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                              child: ListTile(
-                                title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text('${s.phone} • ${tr.t("Bashi", "Owed")}: ${fmtMoney(s.balanceOwed)}'),
-                                trailing: s.balanceOwed > 0 && _canEdit
-                                    ? FilledButton.tonal(
-                                        onPressed: () async {
-                                          final c = TextEditingController(text: s.balanceOwed.toStringAsFixed(0));
-                                          await showDialog(
-                                            context: context,
-                                            builder: (ctx) => AlertDialog(
-                                              title: Text('${tr.t("Biya", "Pay")} ${s.name}'),
-                                              content: TextField(controller: c, keyboardType: TextInputType.number),
-                                              actions: [
-                                                TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-                                                FilledButton(onPressed: () async {
-                                                  await AmanaDb.instance.paySupplier(supplierId: s.id!, amount: parseNum(c.text), actor: widget.user);
-                                                  if (!ctx.mounted) return;
-                                                  Navigator.pop(ctx);
-                                                  await _load();
-                                                  widget.onChanged();
-                                                }, child: Text(tr.t('Biya', 'Pay'))),
-                                              ],
-                                            ),
-                                          );
-                                        },
-                                        child: Text(tr.t('Biya', 'Pay')),
-                                      )
-                                    : null,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ]),
-                  ),
-      ),
-    ]);
-  }
-}
-
-// ============================================================================
-// 4. CLIENTS TAB (ONLY CLIENTS: ADD CLIENT, SEARCH, DEBT LEDGER)
-// ============================================================================
 class ClientsTab extends StatefulWidget {
   final StaffUser user;
   final AppStrings tr;
@@ -1569,102 +1049,74 @@ class _ClientsTabState extends State<ClientsTab> {
     if (mounted) setState(() { _customers = c; _payments = p; });
   }
 
-  Future<void> _addClientDialog() async {
-    final tr = widget.tr;
-    final n = TextEditingController(), p = TextEditingController(), a = TextEditingController();
-    await showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr.addClient),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: n, decoration: InputDecoration(labelText: tr.t('Suna', 'Client Name'))),
-          TextField(controller: p, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr.t('Lambar Waya', 'Phone'))),
-          TextField(controller: a, decoration: InputDecoration(labelText: tr.t('Adireshi', 'Address'))),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-          FilledButton(onPressed: () async {
-            if (n.text.trim().isEmpty) return;
-            await AmanaDb.instance.saveCustomer(Customer(name: n.text.trim(), phone: p.text.trim(), address: a.text.trim(), createdAt: DateTime.now().toIso8601String()), widget.user);
-            if (!ctx.mounted) return;
-            Navigator.pop(ctx);
-            await _load();
-            widget.onChanged();
-          }, child: Text(tr.save)),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final tr = widget.tr;
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(onPressed: _addClientDialog, icon: const Icon(Icons.person_add), label: Text(tr.addClient)),
-      body: Column(children: [
-        Padding(
-          padding: const EdgeInsets.all(10),
-          child: TextField(
-            decoration: InputDecoration(hintText: tr.t('Nemo kwastoma...', 'Search clients...'), prefixIcon: const Icon(Icons.search), border: const OutlineInputBorder()),
-            onChanged: (v) { _query = v; _load(); },
-          ),
-        ),
-        Expanded(
-          child: ListView(padding: const EdgeInsets.only(bottom: 80), children: [
-            ..._customers.map((c) => Card(
-                  margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  child: ListTile(
-                    title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('${c.phone} • ${tr.t("Bashi", "Debt")}: ${fmtMoney(c.balanceDue)}'),
-                    trailing: c.balanceDue > 0
-                        ? FilledButton(
-                            onPressed: () async {
-                              final amt = TextEditingController(text: c.balanceDue.toStringAsFixed(0));
-                              final note = TextEditingController();
-                              String m = 'Cash';
-                              await showDialog(
-                                context: context,
-                                builder: (ctx) => StatefulBuilder(
-                                  builder: (ctx, setD) => AlertDialog(
-                                    title: Text('${tr.t("Biyan Bashi", "Debt Payment")}: ${c.name}'),
-                                    content: Column(mainAxisSize: MainAxisSize.min, children: [
-                                      TextField(controller: amt, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Adadi', 'Amount'))),
-                                      Wrap(spacing: 6, children: ['Cash', 'Transfer', 'POS'].map((x) => ChoiceChip(label: Text(x), selected: m == x, onSelected: (_) => setD(() => m = x))).toList()),
-                                      TextField(controller: note, decoration: InputDecoration(labelText: tr.t('Bayani', 'Note'))),
-                                    ]),
-                                    actions: [
-                                      TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-                                      FilledButton(onPressed: () async {
-                                        await AmanaDb.instance.recordDebtPayment(customerId: c.id!, amount: parseNum(amt.text), method: m, note: note.text, actor: widget.user);
-                                        if (!ctx.mounted) return;
-                                        Navigator.pop(ctx);
-                                        await _load();
-                                        widget.onChanged();
-                                      }, child: Text(tr.t('Karɓi', 'Collect'))),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                            child: Text(tr.t('Karɓi Bashi', 'Collect Debt')),
-                          )
-                        : Text(tr.t('Babu Bashi', 'Paid'), style: const TextStyle(color: Colors.green)),
-                  ),
-                )),
-            if (_payments.isNotEmpty) ...[
-              Padding(padding: const EdgeInsets.all(14), child: Text(tr.t('Tarihin Biyan Bashi', 'Recent Debt Payments'), style: const TextStyle(fontWeight: FontWeight.bold))),
-              ..._payments.take(15).map((p) => ListTile(dense: true, leading: const Icon(Icons.check_circle, color: Colors.green), title: Text('${p.customerName} • ${fmtMoney(p.amount)}'), subtitle: Text('${p.method} • ${p.staffName}'))),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () async {
+          final n = TextEditingController(), p = TextEditingController(), a = TextEditingController();
+          await showDialog(context: context, builder: (ctx) => AlertDialog(
+            title: const Text('Add Client'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: n, decoration: InputDecoration(labelText: tr.t('Suna', 'Name'))),
+              TextField(controller: p, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: tr.t('Waya', 'Phone'))),
+              TextField(controller: a, decoration: InputDecoration(labelText: tr.t('Adireshi', 'Address'))),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+              FilledButton(onPressed: () async {
+                if (n.text.trim().isEmpty) return;
+                await AmanaDb.instance.saveCustomer(Customer(name: n.text.trim(), phone: p.text.trim(), address: a.text.trim(), createdAt: DateTime.now().toIso8601String()), widget.user);
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                await _load();
+                widget.onChanged();
+              }, child: Text(tr.save)),
             ],
-          ]),
-        ),
+          ));
+        },
+        icon: const Icon(Icons.person_add),
+        label: const Text('Add Client'),
+      ),
+      body: Column(children: [
+        Padding(padding: const EdgeInsets.all(10), child: TextField(decoration: InputDecoration(hintText: tr.t('Nemo kwastoma...', 'Search clients...'), prefixIcon: const Icon(Icons.search), border: const OutlineInputBorder()), onChanged: (v) { _query = v; _load(); })),
+        Expanded(child: ListView(padding: const EdgeInsets.only(bottom: 80), children: [
+          ..._customers.map((c) => Card(
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: ListTile(
+              title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${c.phone} • ${fmtMoney(c.balanceDue)}'),
+              trailing: c.balanceDue > 0
+                  ? FilledButton(onPressed: () async {
+                      final amt = TextEditingController(text: c.balanceDue.toStringAsFixed(0)), note = TextEditingController();
+                      String m = 'Cash';
+                      await showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+                        title: Text(c.name),
+                        content: Column(mainAxisSize: MainAxisSize.min, children: [
+                          TextField(controller: amt, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Adadi', 'Amount'))),
+                          Wrap(spacing: 6, children: ['Cash', 'Transfer', 'POS'].map((x) => ChoiceChip(label: Text(x), selected: m == x, onSelected: (_) => setD(() => m = x))).toList()),
+                          TextField(controller: note, decoration: InputDecoration(labelText: tr.t('Bayani', 'Note'))),
+                        ]),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+                          FilledButton(onPressed: () async { await AmanaDb.instance.recordDebtPayment(customerId: c.id!, amount: parseNum(amt.text), method: m, note: note.text, actor: widget.user); if (!ctx.mounted) return; Navigator.pop(ctx); await _load(); widget.onChanged(); }, child: Text(tr.t('Karɓi', 'Collect'))),
+                        ],
+                      )));
+                    }, child: Text(tr.t('Karɓi', 'Collect')))
+                  : Text(tr.t('Babu Bashi', 'Paid'), style: const TextStyle(color: Colors.green)),
+            ),
+          )),
+          if (_payments.isNotEmpty) ...[
+            Padding(padding: const EdgeInsets.all(14), child: Text(tr.t('Tarihin Biyan Bashi', 'Debt Payments'), style: const TextStyle(fontWeight: FontWeight.bold))),
+            ..._payments.take(10).map((p) => ListTile(dense: true, leading: const Icon(Icons.check_circle, color: Colors.green), title: Text('${p.customerName} • ${fmtMoney(p.amount)}'), subtitle: Text('${p.method} • ${p.staffName}'))),
+          ],
+        ])),
       ]),
     );
   }
 }
 
-// ============================================================================
-// 5. ADMIN & SETTINGS PAGE (EXPENSES, STAFF, BACKUP & SYNC, AUDIT LOGS)
-// ============================================================================
 class AdminSettingsPage extends StatefulWidget {
   final StaffUser user;
   final AppStrings tr;
@@ -1710,16 +1162,9 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(tr.adminBtn),
-          actions: [
-            TextButton(onPressed: widget.onToggleLang, style: TextButton.styleFrom(foregroundColor: Colors.white), child: Text(tr.en ? 'HA' : 'EN', style: const TextStyle(fontWeight: FontWeight.bold))),
-          ],
-          bottom: TabBar(
-            isScrollable: true,
-            labelColor: Colors.white,
-            unselectedLabelColor: Colors.white70,
-            tabs: [Tab(text: tr.expensesBtn), Tab(text: tr.t('Ma\'aikata', 'Staff')), const Tab(text: 'Backup & Sync'), Tab(text: tr.t('Tarihin Ayyuka', 'Audit Logs'))],
-          ),
+          title: Text(tr.t('Gudanarwa & Sync', 'Admin & Sync')),
+          actions: [TextButton(onPressed: widget.onToggleLang, style: TextButton.styleFrom(foregroundColor: Colors.white), child: Text(tr.en ? 'HA' : 'EN', style: const TextStyle(fontWeight: FontWeight.bold)))],
+          bottom: TabBar(isScrollable: true, labelColor: Colors.white, unselectedLabelColor: Colors.white70, tabs: [Tab(text: tr.t('Kashe Kuɗi', 'Expenses')), Tab(text: tr.t('Ma\'aikata', 'Staff')), const Tab(text: 'Backup & Sync'), Tab(text: tr.t('Tarihin Ayyuka', 'Audit'))]),
         ),
         body: TabBarView(children: [
           Scaffold(
@@ -1727,41 +1172,23 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
               onPressed: () async {
                 String cat = 'Sufuri';
                 final desc = TextEditingController(), amt = TextEditingController();
-                await showDialog(
-                  context: context,
-                  builder: (ctx) => StatefulBuilder(
-                    builder: (ctx, setD) => AlertDialog(
-                      title: Text(tr.expensesBtn),
-                      content: Column(mainAxisSize: MainAxisSize.min, children: [
-                        DropdownButton<String>(isExpanded: true, value: cat, items: ['Haya', 'Sufuri', 'Wuta/Fetur', 'Albashi', 'Sauransu'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) { if (v != null) setD(() => cat = v); }),
-                        TextField(controller: desc, decoration: InputDecoration(labelText: tr.t('Bayani', 'Description'))),
-                        TextField(controller: amt, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Adadi', 'Amount'))),
-                      ]),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-                        FilledButton(onPressed: () async {
-                          await AmanaDb.instance.addExpense(category: cat, description: desc.text, amount: parseNum(amt.text), actor: widget.user);
-                          if (!ctx.mounted) return;
-                          Navigator.pop(ctx);
-                          await _load();
-                          widget.onChanged();
-                        }, child: Text(tr.save)),
-                      ],
-                    ),
-                  ),
-                );
+                await showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+                  title: Text(tr.t('Kashe Kuɗi', 'Add Expense')),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: [
+                    DropdownButton<String>(isExpanded: true, value: cat, items: ['Haya', 'Sufuri', 'Wuta/Fetur', 'Albashi', 'Sauransu'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(), onChanged: (v) { if (v != null) setD(() => cat = v); }),
+                    TextField(controller: desc, decoration: InputDecoration(labelText: tr.t('Bayani', 'Description'))),
+                    TextField(controller: amt, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: tr.t('Adadi', 'Amount'))),
+                  ]),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+                    FilledButton(onPressed: () async { await AmanaDb.instance.addExpense(category: cat, description: desc.text, amount: parseNum(amt.text), actor: widget.user); if (!ctx.mounted) return; Navigator.pop(ctx); await _load(); widget.onChanged(); }, child: Text(tr.save)),
+                  ],
+                )));
               },
               icon: const Icon(Icons.add),
-              label: Text(tr.t('Ƙara Kashe Kuɗi', 'Add Expense')),
+              label: Text(tr.t('Kashe Kuɗi', 'Expense')),
             ),
-            body: ListView.builder(
-              padding: const EdgeInsets.only(bottom: 80),
-              itemCount: _expenses.length,
-              itemBuilder: (_, i) {
-                final e = _expenses[i];
-                return Card(margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: ListTile(title: Text('${e.category} • ${fmtMoney(e.amount)}', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('${e.description} (${e.staffName})')));
-              },
-            ),
+            body: ListView.builder(padding: const EdgeInsets.only(bottom: 80), itemCount: _expenses.length, itemBuilder: (_, i) => Card(margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: ListTile(title: Text('${_expenses[i].category} • ${fmtMoney(_expenses[i].amount)}', style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(_expenses[i].description)))),
           ),
           !_isAdmin
               ? Center(child: Text(tr.noAccess))
@@ -1770,182 +1197,102 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                     onPressed: () async {
                       final n = TextEditingController(), p = TextEditingController();
                       StaffRole r = StaffRole.cashier;
-                      await showDialog(
-                        context: context,
-                        builder: (ctx) => StatefulBuilder(
-                          builder: (ctx, setD) => AlertDialog(
-                            title: Text(tr.t('Ƙara Ma\'aikaci', 'Add Staff')),
-                            content: Column(mainAxisSize: MainAxisSize.min, children: [
-                              TextField(controller: n, decoration: InputDecoration(labelText: tr.t('Suna', 'Name'))),
-                              TextField(controller: p, obscureText: true, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN')),
-                              DropdownButton<StaffRole>(isExpanded: true, value: r, items: StaffRole.values.map((x) => DropdownMenuItem(value: x, child: Text(x.label))).toList(), onChanged: (v) { if (v != null) setD(() => r = v); }),
-                            ]),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-                              FilledButton(onPressed: () async {
-                                try {
-                                  await AmanaDb.instance.addStaff(name: n.text, role: r, pin: p.text, actor: widget.user);
-                                  if (!ctx.mounted) return;
-                                  Navigator.pop(ctx);
-                                  await _load();
-                                } catch (e) {
-                                  if (!ctx.mounted) return;
-                                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
-                                }
-                              }, child: Text(tr.save)),
-                            ],
-                          ),
-                        ),
-                      );
+                      await showDialog(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, setD) => AlertDialog(
+                        title: Text(tr.t('Ƙara Ma\'aikaci', 'Add Staff')),
+                        content: Column(mainAxisSize: MainAxisSize.min, children: [
+                          TextField(controller: n, decoration: InputDecoration(labelText: tr.t('Suna', 'Name'))),
+                          TextField(controller: p, obscureText: true, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN')),
+                          DropdownButton<StaffRole>(isExpanded: true, value: r, items: StaffRole.values.map((x) => DropdownMenuItem(value: x, child: Text(x.label))).toList(), onChanged: (v) { if (v != null) setD(() => r = v); }),
+                        ]),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+                          FilledButton(onPressed: () async { try { await AmanaDb.instance.addStaff(name: n.text, role: r, pin: p.text, actor: widget.user); if (!ctx.mounted) return; Navigator.pop(ctx); await _load(); } catch (e) { if (!ctx.mounted) return; ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e'))); } }, child: Text(tr.save)),
+                        ],
+                      )));
                     },
                     icon: const Icon(Icons.person_add),
-                    label: Text(tr.t('Ƙara Ma\'aikaci', 'Add Staff')),
+                    label: Text(tr.t('Ma\'aikaci', 'Staff')),
                   ),
                   body: ListView.builder(
                     padding: const EdgeInsets.only(bottom: 80),
                     itemCount: _staff.length,
                     itemBuilder: (_, i) {
                       final st = _staff[i];
-                      return Card(
-                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                        child: ListTile(
-                          title: Text(st.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text('${st.role.label} • ${st.active ? tr.t("Yana aiki", "Active") : tr.t("An kashe", "Disabled")}'),
-                          trailing: PopupMenuButton<String>(
-                            onSelected: (v) async {
-                              if (v == 'pin') {
-                                final c = TextEditingController();
-                                await showDialog(context: context, builder: (ctx) => AlertDialog(
-                                  title: Text('${tr.t("Sauya PIN", "Change PIN")}: ${st.name}'),
-                                  content: TextField(controller: c, obscureText: true, keyboardType: TextInputType.number),
-                                  actions: [
-                                    TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-                                    FilledButton(onPressed: () async {
-                                      if (c.text.trim().length >= 4) {
-                                        await AmanaDb.instance.updateStaffPin(staffId: st.id!, newPin: c.text, actor: widget.user);
-                                        if (!ctx.mounted) return;
-                                        Navigator.pop(ctx);
-                                      }
-                                    }, child: Text(tr.save)),
-                                  ],
-                                ));
-                              } else {
-                                await AmanaDb.instance.toggleStaffActive(st.id!, !st.active, widget.user);
-                                await _load();
-                              }
-                            },
-                            itemBuilder: (_) => [PopupMenuItem(value: 'pin', child: Text(tr.t('Sauya PIN', 'Change PIN'))), if (st.id != widget.user.id) PopupMenuItem(value: 't', child: Text(st.active ? tr.t('Kashe', 'Disable') : tr.t('Kunna', 'Enable')))],
-                          ),
+                      return Card(margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: ListTile(
+                        title: Text(st.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('${st.role.label} • ${st.active ? "Active" : "Disabled"}'),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (v) async {
+                            if (v == 'pin') {
+                              final c = TextEditingController();
+                              await showDialog(context: context, builder: (ctx) => AlertDialog(
+                                title: Text('PIN: ${st.name}'),
+                                content: TextField(controller: c, obscureText: true, keyboardType: TextInputType.number),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
+                                  FilledButton(onPressed: () async { if (c.text.trim().length >= 4) { await AmanaDb.instance.updateStaffPin(staffId: st.id!, newPin: c.text, actor: widget.user); if (!ctx.mounted) return; Navigator.pop(ctx); } }, child: Text(tr.save)),
+                                ],
+                              ));
+                            } else {
+                              await AmanaDb.instance.toggleStaffActive(st.id!, !st.active, widget.user);
+                              await _load();
+                            }
+                          },
+                          itemBuilder: (_) => [const PopupMenuItem(value: 'pin', child: Text('Change PIN')), if (st.id != widget.user.id) PopupMenuItem(value: 't', child: Text(st.active ? 'Disable' : 'Enable'))],
                         ),
-                      );
+                      ));
                     },
                   ),
                 ),
           !_isAdmin
               ? Center(child: Text(tr.noAccess))
               : ListView(padding: const EdgeInsets.all(12), children: [
-                  Card(child: ListTile(
-                    leading: const Icon(Icons.translate),
-                    title: Text(tr.t('Yaren Manhaja (Language)', 'App Language')),
-                    subtitle: Text(tr.en ? 'English' : 'Hausa'),
-                    trailing: FilledButton.tonal(onPressed: widget.onToggleLang, child: Text(tr.en ? 'Koma Hausa' : 'Switch to English')),
-                  )),
+                  Card(child: ListTile(leading: const Icon(Icons.translate), title: Text(tr.t('Yare (Language)', 'Language')), subtitle: Text(tr.en ? 'English' : 'Hausa'), trailing: FilledButton.tonal(onPressed: widget.onToggleLang, child: Text(tr.en ? 'Hausa' : 'English')))),
                   Card(child: ListTile(
                     leading: const Icon(Icons.store),
                     title: Text(_shop['shop_name'] ?? 'AMANA'),
                     subtitle: Text('Sync URL: ${(_shop['sync_url'] ?? '').isEmpty ? "-" : _shop['sync_url']}'),
                     trailing: FilledButton.tonal(onPressed: () async {
-                      final sn = TextEditingController(text: _shop['shop_name']), sp = TextEditingController(text: _shop['shop_phone']),
-                          sa = TextEditingController(text: _shop['shop_address']), su = TextEditingController(text: _shop['sync_url']);
+                      final sn = TextEditingController(text: _shop['shop_name']), sp = TextEditingController(text: _shop['shop_phone']), sa = TextEditingController(text: _shop['shop_address']), su = TextEditingController(text: _shop['sync_url']);
                       await showDialog(context: context, builder: (ctx) => AlertDialog(
-                        title: Text(tr.t('Bayanan Shago & Sync', 'Shop Info & Sync')),
+                        title: const Text('Shop & Sync'),
                         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          TextField(controller: sn, decoration: InputDecoration(labelText: tr.t('Sunan Shago', 'Shop Name'))),
-                          TextField(controller: sp, decoration: InputDecoration(labelText: tr.t('Waya', 'Phone'))),
-                          TextField(controller: sa, decoration: InputDecoration(labelText: tr.t('Adireshi', 'Address'))),
-                          TextField(controller: su, decoration: const InputDecoration(labelText: 'Cloud Sync URL')),
+                          TextField(controller: sn, decoration: const InputDecoration(labelText: 'Shop Name')),
+                          TextField(controller: sp, decoration: const InputDecoration(labelText: 'Phone')),
+                          TextField(controller: sa, decoration: const InputDecoration(labelText: 'Address')),
+                          TextField(controller: su, decoration: const InputDecoration(labelText: 'Sync URL')),
                         ])),
                         actions: [
                           TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-                          FilledButton(onPressed: () async {
-                            await AmanaDb.instance.saveShopSettings({'shop_name': sn.text, 'shop_phone': sp.text, 'shop_address': sa.text, 'sync_url': su.text}, widget.user);
-                            if (!ctx.mounted) return;
-                            Navigator.pop(ctx);
-                            await _load();
-                          }, child: Text(tr.save)),
+                          FilledButton(onPressed: () async { await AmanaDb.instance.saveShopSettings({'shop_name': sn.text, 'shop_phone': sp.text, 'shop_address': sa.text, 'sync_url': su.text}, widget.user); if (!ctx.mounted) return; Navigator.pop(ctx); await _load(); }, child: Text(tr.save)),
                         ],
                       ));
                     }, child: Text(tr.edit)),
                   )),
-                  Card(child: ListTile(
-                    leading: const Icon(Icons.cloud_upload),
-                    title: Text('Outbox (${_outbox.length})'),
-                    trailing: FilledButton(onPressed: () async {
-                      try {
-                        final n = await AmanaDb.instance.runCloudSync(widget.user);
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Synced $n')));
-                        await _load();
-                      } catch (e) {
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
-                      }
-                    }, child: Text(tr.t('Sync Yanzu', 'Sync Now'))),
-                  )),
+                  Card(child: ListTile(leading: const Icon(Icons.cloud_upload), title: Text('Outbox (${_outbox.length})'), trailing: FilledButton(onPressed: () async {
+                    try { final n = await AmanaDb.instance.runCloudSync(widget.user); if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Synced $n'))); await _load(); } catch (e) { if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+                  }, child: const Text('Sync')))),
                   const SizedBox(height: 8),
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    FilledButton.icon(onPressed: () async {
-                      final f = await AmanaDb.instance.saveLocalBackupFile();
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tr.t("An ajiye", "Saved")}: ${f.path.split('/').last}')));
-                      await _load();
-                    }, icon: const Icon(Icons.save), label: Text(tr.t('Ajiye Backup', 'Save Backup'))),
-                    OutlinedButton.icon(onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: await AmanaDb.instance.exportBackupJson()));
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr.t('An kwafi JSON!', 'JSON Copied!'))));
-                    }, icon: const Icon(Icons.copy), label: Text(tr.t('Kwafi JSON', 'Copy JSON'))),
+                    FilledButton.icon(onPressed: () async { final f = await AmanaDb.instance.saveLocalBackupFile(); if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved: ${f.path.split('/').last}'))); await _load(); }, icon: const Icon(Icons.save), label: const Text('Backup')),
+                    OutlinedButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: await AmanaDb.instance.exportBackupJson())); if (!mounted) return; ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('JSON Copied!'))); }, icon: const Icon(Icons.copy), label: const Text('Copy JSON')),
                     OutlinedButton.icon(onPressed: () async {
                       final c = TextEditingController();
                       await showDialog(context: context, builder: (ctx) => AlertDialog(
-                        title: Text(tr.t('Mayar da Backup (JSON)', 'Restore Backup (JSON)')),
+                        title: const Text('Restore JSON'),
                         content: TextField(controller: c, maxLines: 5, decoration: const InputDecoration(border: OutlineInputBorder())),
                         actions: [
                           TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr.cancel)),
-                          FilledButton(onPressed: () async {
-                            try {
-                              await AmanaDb.instance.restoreBackupJson(c.text.trim());
-                              if (!ctx.mounted) return;
-                              Navigator.pop(ctx);
-                              widget.onLogout();
-                            } catch (e) {
-                              if (!ctx.mounted) return;
-                              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e')));
-                            }
-                          }, child: Text(tr.t('Mayar', 'Restore'))),
+                          FilledButton(onPressed: () async { try { await AmanaDb.instance.restoreBackupJson(c.text.trim()); if (!ctx.mounted) return; Navigator.pop(ctx); widget.onLogout(); } catch (e) { if (!ctx.mounted) return; ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('$e'))); } }, child: const Text('Restore')),
                         ],
                       ));
-                    }, icon: const Icon(Icons.restore), label: Text(tr.t('Mayar JSON', 'Restore JSON'))),
+                    }, icon: const Icon(Icons.restore), label: const Text('Restore JSON')),
                   ]),
-                  ..._backups.map((f) => ListTile(
-                        leading: const Icon(Icons.description),
-                        title: Text(f.path.split('/').last),
-                        trailing: TextButton(onPressed: () async {
-                          await AmanaDb.instance.restoreBackupJson(await f.readAsString());
-                          if (!mounted) return;
-                          widget.onLogout();
-                        }, child: const Text('Restore')),
-                      )),
+                  ..._backups.map((f) => ListTile(leading: const Icon(Icons.description), title: Text(f.path.split('/').last), trailing: TextButton(onPressed: () async { await AmanaDb.instance.restoreBackupJson(await f.readAsString()); if (!mounted) return; widget.onLogout(); }, child: const Text('Restore')))),
                 ]),
           widget.user.role == StaffRole.cashier
               ? Center(child: Text(tr.noAccess))
-              : ListView.builder(
-                  itemCount: _logs.length,
-                  itemBuilder: (_, i) {
-                    final l = _logs[i];
-                    return ListTile(dense: true, leading: const Icon(Icons.history), title: Text('${l.action} • ${l.actorName}'), subtitle: Text(l.details));
-                  },
-                ),
+              : ListView.builder(itemCount: _logs.length, itemBuilder: (_, i) => ListTile(dense: true, leading: const Icon(Icons.history), title: Text('${_logs[i].action} • ${_logs[i].actorName}'), subtitle: Text(_logs[i].details))),
         ]),
       ),
     );
