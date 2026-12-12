@@ -81,18 +81,7 @@ class Product {
   final double minSellPrice;
   final double reorderLevel;
   final String updatedAt;
-  Product({
-    this.id,
-    required this.sku,
-    required this.name,
-    required this.unit,
-    required this.stockQty,
-    required this.wacCost,
-    required this.sellPrice,
-    this.minSellPrice = 0,
-    this.reorderLevel = 5,
-    required this.updatedAt,
-  });
+  Product({this.id, required this.sku, required this.name, required this.unit, required this.stockQty, required this.wacCost, required this.sellPrice, this.minSellPrice = 0, this.reorderLevel = 5, required this.updatedAt});
   factory Product.fromMap(Map<String, dynamic> m) => Product(
         id: m['id'] as int?,
         sku: m['sku'] as String,
@@ -105,18 +94,7 @@ class Product {
         reorderLevel: (m['reorder_level'] as num?)?.toDouble() ?? 5.0,
         updatedAt: m['updated_at'] as String,
       );
-  Map<String, dynamic> toMap() => {
-        'id': id,
-        'sku': sku,
-        'name': name,
-        'unit': unit,
-        'stock_qty': stockQty,
-        'wac_cost': wacCost,
-        'sell_price': sellPrice,
-        'min_sell_price': minSellPrice,
-        'reorder_level': reorderLevel,
-        'updated_at': updatedAt,
-      };
+  Map<String, dynamic> toMap() => {'id': id, 'sku': sku, 'name': name, 'unit': unit, 'stock_qty': stockQty, 'wac_cost': wacCost, 'sell_price': sellPrice, 'min_sell_price': minSellPrice, 'reorder_level': reorderLevel, 'updated_at': updatedAt};
 }
 
 class Customer {
@@ -491,9 +469,7 @@ class AmanaDb {
     final db = await database;
     await db.transaction((txn) async {
       final map = <String, dynamic>{'name': name.trim(), 'role': role.name};
-      if (newPin != null && newPin.trim().length >= 4) {
-        map['pin_hash'] = AmanaMath.hashPin(newPin);
-      }
+      if (newPin != null && newPin.trim().length >= 4) map['pin_hash'] = AmanaMath.hashPin(newPin);
       await txn.update('staff_users', map, where: 'id = ?', whereArgs: [staffId]);
       await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_STAFF', details: 'An gyara ma\'aikaci: $name (${role.label})', entityType: 'staff', entityId: '$staffId', operation: 'UPDATE', payload: {'id': staffId, 'name': name, 'role': role.name});
     });
@@ -634,18 +610,26 @@ class AmanaDb {
     });
   }
 
-  Future<List<PurchaseOrderRecord>> getPurchaseOrders({String query = ''}) async {
+  Future<List<PurchaseOrderRecord>> getPurchaseOrders({String query = '', DateTime? from, DateTime? to}) async {
     final db = await database;
+    final where = <String>[];
+    final args = <Object>[];
     final q = query.trim();
-    if (q.isEmpty) return (await db.query('purchase_orders', orderBy: 'id DESC', limit: 200)).map(PurchaseOrderRecord.fromMap).toList();
-    final like = '%$q%';
-    final rows = await db.rawQuery('''
-      SELECT * FROM purchase_orders
-      WHERE po_number LIKE ? OR supplier_name LIKE ? OR created_at LIKE ?
-         OR id IN (SELECT po_id FROM purchase_order_items WHERE product_name LIKE ?)
-      ORDER BY id DESC LIMIT 200
-    ''', [like, like, like, like]);
-    return rows.map(PurchaseOrderRecord.fromMap).toList();
+    if (q.isNotEmpty) {
+      final like = '%$q%';
+      where.add('(po_number LIKE ? OR supplier_name LIKE ? OR created_at LIKE ? OR id IN (SELECT po_id FROM purchase_order_items WHERE product_name LIKE ?))');
+      args.addAll([like, like, like, like]);
+    }
+    if (from != null) {
+      where.add('created_at >= ?');
+      args.add(from.toIso8601String());
+    }
+    if (to != null) {
+      where.add('created_at <= ?');
+      args.add(to.toIso8601String());
+    }
+    final sql = 'SELECT * FROM purchase_orders${where.isEmpty ? "" : " WHERE ${where.join(" AND ")}"} ORDER BY id DESC LIMIT 300';
+    return (await db.rawQuery(sql, args)).map(PurchaseOrderRecord.fromMap).toList();
   }
 
   Future<List<PurchaseOrderItemRecord>> getPurchaseOrderItems(int poId) async =>
@@ -751,14 +735,10 @@ class AmanaDb {
       for (final row in await txn.query('purchase_order_items', where: 'po_id = ?', whereArgs: [poId])) {
         final pid = row['product_id'] as int;
         final qty = (row['qty'] as num).toDouble();
-        if (pid > 0) {
-          await txn.rawUpdate('UPDATE products SET stock_qty = MAX(0, stock_qty - ?), updated_at = ? WHERE id = ?', [qty, _now(), pid]);
-        }
+        if (pid > 0) await txn.rawUpdate('UPDATE products SET stock_qty = MAX(0, stock_qty - ?), updated_at = ? WHERE id = ?', [qty, _now(), pid]);
       }
       final owed = po.totalAmount - po.amountPaid;
-      if (owed > 0 && po.supplierId > 0) {
-        await txn.rawUpdate('UPDATE suppliers SET balance_owed = MAX(0, balance_owed - ?) WHERE id = ?', [owed, po.supplierId]);
-      }
+      if (owed > 0 && po.supplierId > 0) await txn.rawUpdate('UPDATE suppliers SET balance_owed = MAX(0, balance_owed - ?) WHERE id = ?', [owed, po.supplierId]);
     }
   }
 
@@ -801,11 +781,7 @@ class AmanaDb {
       int supId = 0;
       if (sName.isNotEmpty) {
         final ex = await txn.query('suppliers', where: 'LOWER(name) = ?', whereArgs: [sName.toLowerCase()], limit: 1);
-        if (ex.isNotEmpty) {
-          supId = ex.first['id'] as int;
-        } else {
-          supId = await txn.insert('suppliers', {'name': sName, 'phone': '', 'address': '', 'balance_owed': 0.0, 'created_at': when});
-        }
+        supId = ex.isNotEmpty ? (ex.first['id'] as int) : await txn.insert('suppliers', {'name': sName, 'phone': '', 'address': '', 'balance_owed': 0.0, 'created_at': when});
       }
 
       await txn.update('purchase_orders', {'po_number': poNumber, 'supplier_id': supId, 'supplier_name': sName, 'status': receiveNow ? 'received' : 'pending', 'total_amount': totalAmount, 'amount_paid': amountPaid, 'created_at': when, 'received_at': receiveNow ? when : null}, where: 'id = ?', whereArgs: [poId]);
@@ -820,9 +796,7 @@ class AmanaDb {
         final itemId = await txn.insert('purchase_order_items', m);
         updatedItems.add(PurchaseOrderItemRecord.fromMap({...m, 'id': itemId}));
       }
-      if (receiveNow) {
-        await _applyPoReceiptTxn(txn, poId, supId, totalAmount, amountPaid, when, actor);
-      }
+      if (receiveNow) await _applyPoReceiptTxn(txn, poId, supId, totalAmount, amountPaid, when, actor);
       await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_PO', details: 'An gyara Purchase $poNumber', entityType: 'purchase_order', entityId: '$poId', operation: 'UPDATE', payload: {'po_id': poId, 'total': totalAmount});
       updatedPo = PurchaseOrderRecord(id: poId, poNumber: poNumber, supplierId: supId, supplierName: sName, status: receiveNow ? 'received' : 'pending', totalAmount: totalAmount, amountPaid: amountPaid, createdAt: when);
     });
@@ -912,9 +886,7 @@ class AmanaDb {
     if (sale.status == 'completed') {
       for (final row in await txn.query('sale_items', where: 'sale_id = ?', whereArgs: [saleId])) {
         final pid = row['product_id'] as int;
-        if (pid > 0) {
-          await txn.rawUpdate('UPDATE products SET stock_qty = stock_qty + ?, updated_at = ? WHERE id = ?', [(row['qty'] as num).toDouble(), _now(), pid]);
-        }
+        if (pid > 0) await txn.rawUpdate('UPDATE products SET stock_qty = stock_qty + ?, updated_at = ? WHERE id = ?', [(row['qty'] as num).toDouble(), _now(), pid]);
       }
       if (sale.balanceAdded > 0 && sale.customerId != null) {
         await txn.rawUpdate('UPDATE customers SET balance_due = MAX(0, balance_due - ?) WHERE id = ?', [sale.balanceAdded, sale.customerId]);
@@ -1000,27 +972,33 @@ class AmanaDb {
         final itemId = await txn.insert('sale_items', m);
         updatedItems.add(SaleItemRecord.fromMap({...m, 'id': itemId}));
       }
-      if (balanceAdded > 0 && custId != null) {
-        await txn.rawUpdate('UPDATE customers SET balance_due = balance_due + ? WHERE id = ?', [balanceAdded, custId]);
-      }
+      if (balanceAdded > 0 && custId != null) await txn.rawUpdate('UPDATE customers SET balance_due = balance_due + ? WHERE id = ?', [balanceAdded, custId]);
       await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_SALE', details: 'An gyara ciniki $receiptNo', entityType: 'sale', entityId: '$saleId', operation: 'UPDATE', payload: {'sale_id': saleId, 'total': total});
       updatedSale = SaleRecord(id: saleId, receiptNo: receiptNo, customerId: custId, customerName: cName, staffId: actor.id, staffName: actor.name, paymentMethod: paymentMethod, subtotal: subtotal, discount: discount, total: total, amountPaid: paid, balanceAdded: balanceAdded, totalCost: totalCost, status: 'completed', createdAt: when);
     });
     return (sale: updatedSale, items: updatedItems);
   }
 
-  Future<List<SaleRecord>> getSales({String query = ''}) async {
+  Future<List<SaleRecord>> getSales({String query = '', DateTime? from, DateTime? to}) async {
     final db = await database;
+    final where = <String>[];
+    final args = <Object>[];
     final q = query.trim();
-    if (q.isEmpty) return (await db.query('sales', orderBy: 'id DESC', limit: 200)).map(SaleRecord.fromMap).toList();
-    final like = '%$q%';
-    final rows = await db.rawQuery('''
-      SELECT * FROM sales
-      WHERE receipt_no LIKE ? OR customer_name LIKE ? OR created_at LIKE ?
-         OR id IN (SELECT sale_id FROM sale_items WHERE product_name LIKE ?)
-      ORDER BY id DESC LIMIT 200
-    ''', [like, like, like, like]);
-    return rows.map(SaleRecord.fromMap).toList();
+    if (q.isNotEmpty) {
+      final like = '%$q%';
+      where.add('(receipt_no LIKE ? OR customer_name LIKE ? OR created_at LIKE ? OR id IN (SELECT sale_id FROM sale_items WHERE product_name LIKE ?))');
+      args.addAll([like, like, like, like]);
+    }
+    if (from != null) {
+      where.add('created_at >= ?');
+      args.add(from.toIso8601String());
+    }
+    if (to != null) {
+      where.add('created_at <= ?');
+      args.add(to.toIso8601String());
+    }
+    final sql = 'SELECT * FROM sales${where.isEmpty ? "" : " WHERE ${where.join(" AND ")}"} ORDER BY id DESC LIMIT 300';
+    return (await db.rawQuery(sql, args)).map(SaleRecord.fromMap).toList();
   }
 
   Future<List<SaleItemRecord>> getSaleItems(int saleId) async => (await (await database).query('sale_items', where: 'sale_id = ?', whereArgs: [saleId])).map(SaleItemRecord.fromMap).toList();
@@ -1050,18 +1028,28 @@ class AmanaDb {
     return DashboardSummary(todaySales: tSales, todayProfit: tSales - tCost, todayExpenses: (eRow.first['e'] as num).toDouble(), totalReceivables: (rRow.first['r'] as num).toDouble(), totalPayables: (pRow.first['p'] as num).toDouble(), lowStockCount: (lRow.first['cnt'] as num).toInt(), pendingSyncCount: (yRow.first['cnt'] as num).toInt());
   }
 
-  Future<ProfitLossSummary> getProfitLoss({String? datePrefix}) async {
+  Future<ProfitLossSummary> getProfitLoss({DateTime? from, DateTime? to}) async {
     final db = await database;
-    final hasP = datePrefix != null && datePrefix.isNotEmpty;
-    final sRows = hasP
-        ? await db.rawQuery("SELECT COALESCE(SUM(total),0) AS s, COALESCE(SUM(total_cost),0) AS c FROM sales WHERE status='completed' AND created_at LIKE ?", ['$datePrefix%'])
-        : await db.rawQuery("SELECT COALESCE(SUM(total),0) AS s, COALESCE(SUM(total_cost),0) AS c FROM sales WHERE status='completed'");
-    final eRows = hasP
-        ? await db.rawQuery('SELECT COALESCE(SUM(amount),0) AS e FROM expenses WHERE created_at LIKE ?', ['$datePrefix%'])
-        : await db.rawQuery('SELECT COALESCE(SUM(amount),0) AS e FROM expenses');
-    final pRows = hasP
-        ? await db.rawQuery('SELECT COALESCE(SUM(total_amount),0) AS p FROM purchase_orders WHERE created_at LIKE ?', ['$datePrefix%'])
-        : await db.rawQuery('SELECT COALESCE(SUM(total_amount),0) AS p FROM purchase_orders');
+    final sCond = <String>["status='completed'"];
+    final dCond = <String>[];
+    final args = <Object>[];
+    final dArgs = <Object>[];
+    if (from != null) {
+      sCond.add('created_at >= ?');
+      dCond.add('created_at >= ?');
+      args.add(from.toIso8601String());
+      dArgs.add(from.toIso8601String());
+    }
+    if (to != null) {
+      sCond.add('created_at <= ?');
+      dCond.add('created_at <= ?');
+      args.add(to.toIso8601String());
+      dArgs.add(to.toIso8601String());
+    }
+    final dWhere = dCond.isEmpty ? '' : ' WHERE ${dCond.join(" AND ")}';
+    final sRows = await db.rawQuery('SELECT COALESCE(SUM(total),0) AS s, COALESCE(SUM(total_cost),0) AS c FROM sales WHERE ${sCond.join(" AND ")}', args);
+    final eRows = await db.rawQuery('SELECT COALESCE(SUM(amount),0) AS e FROM expenses$dWhere', dArgs);
+    final pRows = await db.rawQuery('SELECT COALESCE(SUM(total_amount),0) AS p FROM purchase_orders$dWhere', dArgs);
     final sales = (sRows.first['s'] as num).toDouble();
     final cogs = (sRows.first['c'] as num).toDouble();
     final expenses = (eRows.first['e'] as num).toDouble();
@@ -1070,10 +1058,10 @@ class AmanaDb {
     return ProfitLossSummary(sales: sales, cogs: cogs, expenses: expenses, purchases: purchases, grossProfit: gross, netProfit: gross - expenses);
   }
 
-  Future<OpenCloseReport> getOpenCloseReport(DateTime date) async {
+  Future<OpenCloseReport> getOpenCloseReport({DateTime? from, DateTime? to}) async {
     final db = await database;
-    final day = date.toIso8601String().substring(0, 10);
-    final endOfDay = '${day}T23:59:59.999';
+    final fromIso = (from ?? DateTime(2000)).toIso8601String();
+    final toIso = (to ?? DateTime(2099)).toIso8601String();
     final products = await getProducts();
     final itemRows = <OpenCloseItemRow>[];
     double totOpen = 0, totClose = 0;
@@ -1081,30 +1069,30 @@ class AmanaDb {
     for (final prod in products) {
       final pid = prod.id ?? 0;
       if (pid <= 0) continue;
-      final rInDay = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM purchase_order_items i JOIN purchase_orders p ON p.id=i.po_id WHERE i.product_id=? AND p.status='received' AND p.created_at LIKE ?", [pid, '$day%']);
-      final rOutDay = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=? AND s.status='completed' AND s.created_at LIKE ?", [pid, '$day%']);
-      final rInAfter = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM purchase_order_items i JOIN purchase_orders p ON p.id=i.po_id WHERE i.product_id=? AND p.status='received' AND p.created_at > ?", [pid, endOfDay]);
-      final rOutAfter = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=? AND s.status='completed' AND s.created_at > ?", [pid, endOfDay]);
+      final rInDur = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM purchase_order_items i JOIN purchase_orders p ON p.id=i.po_id WHERE i.product_id=? AND p.status='received' AND p.created_at >= ? AND p.created_at <= ?", [pid, fromIso, toIso]);
+      final rOutDur = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=? AND s.status='completed' AND s.created_at >= ? AND s.created_at <= ?", [pid, fromIso, toIso]);
+      final rInAfter = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM purchase_order_items i JOIN purchase_orders p ON p.id=i.po_id WHERE i.product_id=? AND p.status='received' AND p.created_at > ?", [pid, toIso]);
+      final rOutAfter = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=? AND s.status='completed' AND s.created_at > ?", [pid, toIso]);
 
-      final inDay = (rInDay.first['q'] as num).toDouble();
-      final outDay = (rOutDay.first['q'] as num).toDouble();
+      final inDur = (rInDur.first['q'] as num).toDouble();
+      final outDur = (rOutDur.first['q'] as num).toDouble();
       final inAfter = (rInAfter.first['q'] as num).toDouble();
       final outAfter = (rOutAfter.first['q'] as num).toDouble();
 
       final rawClose = prod.stockQty - inAfter + outAfter;
       final closeQty = rawClose < 0 ? 0.0 : rawClose;
-      final rawOpen = closeQty - inDay + outDay;
+      final rawOpen = closeQty - inDur + outDur;
       final openQty = rawOpen < 0 ? 0.0 : rawOpen;
-      final row = OpenCloseItemRow(name: prod.name, unit: prod.unit, openQty: openQty, inQty: inDay, outQty: outDay, closeQty: closeQty, price: prod.sellPrice);
+      final row = OpenCloseItemRow(name: prod.name, unit: prod.unit, openQty: openQty, inQty: inDur, outQty: outDur, closeQty: closeQty, price: prod.sellPrice);
       totOpen += row.openAmount;
       totClose += row.closeAmount;
       itemRows.add(row);
     }
 
-    final sIn = ((await db.rawQuery("SELECT COALESCE(SUM(amount_paid),0) AS a FROM sales WHERE status='completed' AND created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
-    final dIn = ((await db.rawQuery("SELECT COALESCE(SUM(amount),0) AS a FROM debt_payments WHERE created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
-    final pOut = ((await db.rawQuery("SELECT COALESCE(SUM(amount_paid),0) AS a FROM purchase_orders WHERE created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
-    final eOut = ((await db.rawQuery("SELECT COALESCE(SUM(amount),0) AS a FROM expenses WHERE created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
+    final sIn = ((await db.rawQuery("SELECT COALESCE(SUM(amount_paid),0) AS a FROM sales WHERE status='completed' AND created_at >= ? AND created_at <= ?", [fromIso, toIso])).first['a'] as num).toDouble();
+    final dIn = ((await db.rawQuery("SELECT COALESCE(SUM(amount),0) AS a FROM debt_payments WHERE created_at >= ? AND created_at <= ?", [fromIso, toIso])).first['a'] as num).toDouble();
+    final pOut = ((await db.rawQuery("SELECT COALESCE(SUM(amount_paid),0) AS a FROM purchase_orders WHERE created_at >= ? AND created_at <= ?", [fromIso, toIso])).first['a'] as num).toDouble();
+    final eOut = ((await db.rawQuery("SELECT COALESCE(SUM(amount),0) AS a FROM expenses WHERE created_at >= ? AND created_at <= ?", [fromIso, toIso])).first['a'] as num).toDouble();
 
     return OpenCloseReport(items: itemRows, totalOpenAmount: totOpen, totalCloseAmount: totClose, salesIn: sIn, debtIn: dIn, purchaseOut: pOut, expenseOut: eOut);
   }
@@ -1246,20 +1234,8 @@ class ReceiptService {
             border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
             columnWidths: const {0: pw.FlexColumnWidth(0.9), 1: pw.FlexColumnWidth(4.0), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(2.2), 4: pw.FlexColumnWidth(2.4)},
             children: [
-              pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey200), children: [
-                _cell('S/N', baseSize, bold: true, align: pw.TextAlign.center),
-                _cell('Item', baseSize, bold: true),
-                _cell('Qty', baseSize, bold: true, align: pw.TextAlign.center),
-                _cell('Price', baseSize, bold: true, align: pw.TextAlign.right),
-                _cell('Total', baseSize, bold: true, align: pw.TextAlign.right),
-              ]),
-              ...items.asMap().entries.map((e) => pw.TableRow(children: [
-                _cell('${e.key + 1}', baseSize, align: pw.TextAlign.center),
-                _cell(e.value.productName, baseSize),
-                _cell(fmtQty(e.value.qty), baseSize, align: pw.TextAlign.center),
-                _cell(_num(e.value.unitPrice), baseSize, align: pw.TextAlign.right),
-                _cell(_num(e.value.qty * e.value.unitPrice), baseSize, align: pw.TextAlign.right),
-              ])),
+              pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey200), children: [_cell('S/N', baseSize, bold: true, align: pw.TextAlign.center), _cell('Item', baseSize, bold: true), _cell('Qty', baseSize, bold: true, align: pw.TextAlign.center), _cell('Price', baseSize, bold: true, align: pw.TextAlign.right), _cell('Total', baseSize, bold: true, align: pw.TextAlign.right)]),
+              ...items.asMap().entries.map((e) => pw.TableRow(children: [_cell('${e.key + 1}', baseSize, align: pw.TextAlign.center), _cell(e.value.productName, baseSize), _cell(fmtQty(e.value.qty), baseSize, align: pw.TextAlign.center), _cell(_num(e.value.unitPrice), baseSize, align: pw.TextAlign.right), _cell(_num(e.value.qty * e.value.unitPrice), baseSize, align: pw.TextAlign.right)])),
             ],
           ),
           pw.SizedBox(height: 8),
@@ -1309,20 +1285,8 @@ class ReceiptService {
             border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
             columnWidths: const {0: pw.FlexColumnWidth(0.9), 1: pw.FlexColumnWidth(4.0), 2: pw.FlexColumnWidth(1.3), 3: pw.FlexColumnWidth(2.2), 4: pw.FlexColumnWidth(2.4)},
             children: [
-              pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey200), children: [
-                _cell('S/N', baseSize, bold: true, align: pw.TextAlign.center),
-                _cell('Item', baseSize, bold: true),
-                _cell('Qty', baseSize, bold: true, align: pw.TextAlign.center),
-                _cell('Cost', baseSize, bold: true, align: pw.TextAlign.right),
-                _cell('Total', baseSize, bold: true, align: pw.TextAlign.right),
-              ]),
-              ...items.asMap().entries.map((e) => pw.TableRow(children: [
-                _cell('${e.key + 1}', baseSize, align: pw.TextAlign.center),
-                _cell(e.value.productName, baseSize),
-                _cell(fmtQty(e.value.qty), baseSize, align: pw.TextAlign.center),
-                _cell(_num(e.value.unitCost), baseSize, align: pw.TextAlign.right),
-                _cell(_num(e.value.qty * e.value.unitCost), baseSize, align: pw.TextAlign.right),
-              ])),
+              pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey200), children: [_cell('S/N', baseSize, bold: true, align: pw.TextAlign.center), _cell('Item', baseSize, bold: true), _cell('Qty', baseSize, bold: true, align: pw.TextAlign.center), _cell('Cost', baseSize, bold: true, align: pw.TextAlign.right), _cell('Total', baseSize, bold: true, align: pw.TextAlign.right)]),
+              ...items.asMap().entries.map((e) => pw.TableRow(children: [_cell('${e.key + 1}', baseSize, align: pw.TextAlign.center), _cell(e.value.productName, baseSize), _cell(fmtQty(e.value.qty), baseSize, align: pw.TextAlign.center), _cell(_num(e.value.unitCost), baseSize, align: pw.TextAlign.right), _cell(_num(e.value.qty * e.value.unitCost), baseSize, align: pw.TextAlign.right)])),
             ],
           ),
           pw.SizedBox(height: 8),
@@ -1331,6 +1295,49 @@ class ReceiptService {
         _row('Paid Amount', _money(po.amountPaid), baseSize, false),
         _row('Remaining Balance', _money(balance), baseSize, balance > 0),
       ]),
+    ));
+    return doc.save();
+  }
+
+  static Future<Uint8List> buildTableReportPdf({
+    required ReceiptPaper paper,
+    required Map<String, String> shop,
+    required String title,
+    required String subtitle,
+    required List<String> headers,
+    required List<List<String>> rows,
+    required List<({String label, String value, bool bold})> summaryLines,
+  }) async {
+    final doc = pw.Document();
+    final format = paper == ReceiptPaper.roll80 ? PdfPageFormat.roll80 : PdfPageFormat.a4;
+    final isThermal = paper == ReceiptPaper.roll80;
+    final baseSize = isThermal ? 8.5 : 10.0;
+    final titleSize = isThermal ? 12.0 : 17.0;
+
+    doc.addPage(pw.MultiPage(
+      pageFormat: format,
+      margin: isThermal ? const pw.EdgeInsets.all(8) : const pw.EdgeInsets.all(24),
+      build: (_) => [
+        pw.Center(child: pw.Text(shop['shop_name'] ?? 'AMANA BUSINESS MANAGER', style: pw.TextStyle(fontSize: titleSize, fontWeight: pw.FontWeight.bold))),
+        if ((shop['shop_phone'] ?? '').isNotEmpty) pw.Center(child: pw.Text('Tel: ${shop['shop_phone']}', style: pw.TextStyle(fontSize: baseSize - 1))),
+        pw.SizedBox(height: 6),
+        pw.Divider(thickness: 0.8),
+        pw.Center(child: pw.Text(title, style: pw.TextStyle(fontSize: baseSize + 2, fontWeight: pw.FontWeight.bold))),
+        if (subtitle.isNotEmpty) pw.Center(child: pw.Text(subtitle, style: pw.TextStyle(fontSize: baseSize - 1))),
+        pw.SizedBox(height: 8),
+        pw.Table(
+          border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
+          children: [
+            pw.TableRow(
+              decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+              children: headers.map((h) => _cell(h, baseSize - 0.5, bold: true)).toList(),
+            ),
+            ...rows.map((r) => pw.TableRow(children: r.map((c) => _cell(c, baseSize - 0.5)).toList())),
+          ],
+        ),
+        pw.SizedBox(height: 10),
+        ...summaryLines.map((s) => _row(s.label, s.value, baseSize, s.bold)),
+      ],
     ));
     return doc.save();
   }
@@ -1354,5 +1361,13 @@ class ReceiptService {
 
   static Future<void> sharePurchaseInvoice({required ReceiptPaper paper, required Map<String, String> shop, required PurchaseOrderRecord po, required List<PurchaseOrderItemRecord> items}) async {
     await Printing.sharePdf(bytes: await buildPurchasePdf(paper: paper, shop: shop, po: po, items: items), filename: '${po.poNumber}.pdf');
+  }
+
+  static Future<void> printTableReport({required ReceiptPaper paper, required Map<String, String> shop, required String title, required String subtitle, required List<String> headers, required List<List<String>> rows, required List<({String label, String value, bool bold})> summaryLines}) async {
+    await Printing.layoutPdf(name: 'amana_report.pdf', onLayout: (_) => buildTableReportPdf(paper: paper, shop: shop, title: title, subtitle: subtitle, headers: headers, rows: rows, summaryLines: summaryLines));
+  }
+
+  static Future<void> shareTableReport({required ReceiptPaper paper, required Map<String, String> shop, required String title, required String subtitle, required List<String> headers, required List<List<String>> rows, required List<({String label, String value, bool bold})> summaryLines}) async {
+    await Printing.sharePdf(bytes: await buildTableReportPdf(paper: paper, shop: shop, title: title, subtitle: subtitle, headers: headers, rows: rows, summaryLines: summaryLines), filename: 'amana_report.pdf');
   }
 }
