@@ -78,9 +78,21 @@ class Product {
   final double stockQty;
   final double wacCost;
   final double sellPrice;
+  final double minSellPrice;
   final double reorderLevel;
   final String updatedAt;
-  Product({this.id, required this.sku, required this.name, required this.unit, required this.stockQty, required this.wacCost, required this.sellPrice, this.reorderLevel = 5, required this.updatedAt});
+  Product({
+    this.id,
+    required this.sku,
+    required this.name,
+    required this.unit,
+    required this.stockQty,
+    required this.wacCost,
+    required this.sellPrice,
+    this.minSellPrice = 0,
+    this.reorderLevel = 5,
+    required this.updatedAt,
+  });
   factory Product.fromMap(Map<String, dynamic> m) => Product(
         id: m['id'] as int?,
         sku: m['sku'] as String,
@@ -89,10 +101,22 @@ class Product {
         stockQty: (m['stock_qty'] as num).toDouble(),
         wacCost: (m['wac_cost'] as num).toDouble(),
         sellPrice: (m['sell_price'] as num).toDouble(),
+        minSellPrice: (m['min_sell_price'] as num?)?.toDouble() ?? 0.0,
         reorderLevel: (m['reorder_level'] as num?)?.toDouble() ?? 5.0,
         updatedAt: m['updated_at'] as String,
       );
-  Map<String, dynamic> toMap() => {'id': id, 'sku': sku, 'name': name, 'unit': unit, 'stock_qty': stockQty, 'wac_cost': wacCost, 'sell_price': sellPrice, 'reorder_level': reorderLevel, 'updated_at': updatedAt};
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'sku': sku,
+        'name': name,
+        'unit': unit,
+        'stock_qty': stockQty,
+        'wac_cost': wacCost,
+        'sell_price': sellPrice,
+        'min_sell_price': minSellPrice,
+        'reorder_level': reorderLevel,
+        'updated_at': updatedAt,
+      };
 }
 
 class Customer {
@@ -340,6 +364,33 @@ class ProfitLossSummary {
   ProfitLossSummary({required this.sales, required this.cogs, required this.expenses, required this.purchases, required this.grossProfit, required this.netProfit});
 }
 
+class OpenCloseItemRow {
+  final String name;
+  final String unit;
+  final double openQty;
+  final double inQty;
+  final double outQty;
+  final double closeQty;
+  final double price;
+  double get openAmount => openQty * price;
+  double get closeAmount => closeQty * price;
+  OpenCloseItemRow({required this.name, required this.unit, required this.openQty, required this.inQty, required this.outQty, required this.closeQty, required this.price});
+}
+
+class OpenCloseReport {
+  final List<OpenCloseItemRow> items;
+  final double totalOpenAmount;
+  final double totalCloseAmount;
+  final double salesIn;
+  final double debtIn;
+  final double purchaseOut;
+  final double expenseOut;
+  double get amountIn => salesIn + debtIn;
+  double get amountOut => purchaseOut + expenseOut;
+  double get netCash => amountIn - amountOut;
+  OpenCloseReport({required this.items, required this.totalOpenAmount, required this.totalCloseAmount, required this.salesIn, required this.debtIn, required this.purchaseOut, required this.expenseOut});
+}
+
 class AmanaDb {
   AmanaDb._();
   static final AmanaDb instance = AmanaDb._();
@@ -348,7 +399,19 @@ class AmanaDb {
   Future<Database> get database async {
     if (_db != null) return _db!;
     final dbDir = await getDatabasesPath();
-    _db = await openDatabase(p.join(dbDir, 'amana_business_manager.db'), version: 1, onCreate: _onCreate);
+    _db = await openDatabase(
+      p.join(dbDir, 'amana_business_manager.db'),
+      version: 2,
+      onCreate: _onCreate,
+      onUpgrade: (db, oldV, newV) async {
+        if (oldV < 2) {
+          final cols = await db.rawQuery('PRAGMA table_info(products)');
+          if (!cols.any((c) => c['name'] == 'min_sell_price')) {
+            await db.execute('ALTER TABLE products ADD COLUMN min_sell_price REAL NOT NULL DEFAULT 0');
+          }
+        }
+      },
+    );
     return _db!;
   }
 
@@ -357,7 +420,7 @@ class AmanaDb {
 
   Future<void> _onCreate(Database db, int version) async {
     await db.execute('''CREATE TABLE staff_users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, role TEXT NOT NULL, pin_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL)''');
-    await db.execute('''CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, stock_qty REAL NOT NULL DEFAULT 0, wac_cost REAL NOT NULL DEFAULT 0, sell_price REAL NOT NULL DEFAULT 0, reorder_level REAL NOT NULL DEFAULT 5, updated_at TEXT NOT NULL)''');
+    await db.execute('''CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT NOT NULL, name TEXT NOT NULL, unit TEXT NOT NULL, stock_qty REAL NOT NULL DEFAULT 0, wac_cost REAL NOT NULL DEFAULT 0, sell_price REAL NOT NULL DEFAULT 0, min_sell_price REAL NOT NULL DEFAULT 0, reorder_level REAL NOT NULL DEFAULT 5, updated_at TEXT NOT NULL)''');
     await db.execute('''CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, address TEXT, balance_due REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''');
     await db.execute('''CREATE TABLE suppliers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, address TEXT, balance_owed REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''');
     await db.execute('''CREATE TABLE sales (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt_no TEXT NOT NULL, customer_id INTEGER, customer_name TEXT, staff_id INTEGER, staff_name TEXT, payment_method TEXT NOT NULL, subtotal REAL NOT NULL, discount REAL NOT NULL DEFAULT 0, total REAL NOT NULL, amount_paid REAL NOT NULL, balance_added REAL NOT NULL DEFAULT 0, total_cost REAL NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'completed', refunded_by TEXT, created_at TEXT NOT NULL)''');
@@ -424,11 +487,24 @@ class AmanaDb {
     });
   }
 
-  Future<void> updateStaffPin({required int staffId, required String newPin, required StaffUser actor}) async {
+  Future<void> updateStaff({required int staffId, required String name, required StaffRole role, String? newPin, required StaffUser actor}) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.update('staff_users', {'pin_hash': AmanaMath.hashPin(newPin)}, where: 'id = ?', whereArgs: [staffId]);
-      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'CHANGE_PIN', details: 'An sauya PIN na ma\'aikaci #$staffId', entityType: 'staff', entityId: '$staffId', operation: 'UPDATE_PIN', payload: {'id': staffId});
+      final map = <String, dynamic>{'name': name.trim(), 'role': role.name};
+      if (newPin != null && newPin.trim().length >= 4) {
+        map['pin_hash'] = AmanaMath.hashPin(newPin);
+      }
+      await txn.update('staff_users', map, where: 'id = ?', whereArgs: [staffId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_STAFF', details: 'An gyara ma\'aikaci: $name (${role.label})', entityType: 'staff', entityId: '$staffId', operation: 'UPDATE', payload: {'id': staffId, 'name': name, 'role': role.name});
+    });
+  }
+
+  Future<void> deleteStaff({required int staffId, required StaffUser actor}) async {
+    if (staffId == actor.id) throw Exception('Ba za ka iya goge kanka ba!');
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('staff_users', where: 'id = ?', whereArgs: [staffId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'DELETE_STAFF', details: 'An goge ma\'aikaci #$staffId', entityType: 'staff', entityId: '$staffId', operation: 'DELETE', payload: {'id': staffId});
     });
   }
 
@@ -452,12 +528,20 @@ class AmanaDb {
     await db.transaction((txn) async {
       final now = _now();
       if (product.id == null) {
-        final id = await txn.insert('products', {'sku': product.sku, 'name': product.name, 'unit': product.unit, 'stock_qty': product.stockQty, 'wac_cost': product.wacCost, 'sell_price': product.sellPrice, 'reorder_level': product.reorderLevel, 'updated_at': now});
+        final id = await txn.insert('products', {'sku': product.sku, 'name': product.name, 'unit': product.unit, 'stock_qty': product.stockQty, 'wac_cost': product.wacCost, 'sell_price': product.sellPrice, 'min_sell_price': product.minSellPrice, 'reorder_level': product.reorderLevel, 'updated_at': now});
         await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_PRODUCT', details: 'Sabon kaya: ${product.name}', entityType: 'product', entityId: '$id', operation: 'INSERT', payload: product.toMap()..['id'] = id);
       } else {
-        await txn.update('products', {'sku': product.sku, 'name': product.name, 'unit': product.unit, 'sell_price': product.sellPrice, 'reorder_level': product.reorderLevel, 'updated_at': now}, where: 'id = ?', whereArgs: [product.id]);
+        await txn.update('products', {'sku': product.sku, 'name': product.name, 'unit': product.unit, 'stock_qty': product.stockQty, 'wac_cost': product.wacCost, 'sell_price': product.sellPrice, 'min_sell_price': product.minSellPrice, 'reorder_level': product.reorderLevel, 'updated_at': now}, where: 'id = ?', whereArgs: [product.id]);
         await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_PRODUCT', details: 'An gyara ${product.name}', entityType: 'product', entityId: '${product.id}', operation: 'UPDATE', payload: product.toMap());
       }
+    });
+  }
+
+  Future<void> deleteProduct({required int productId, required StaffUser actor}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('products', where: 'id = ?', whereArgs: [productId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'DELETE_PRODUCT', details: 'An goge kaya #$productId', entityType: 'product', entityId: '$productId', operation: 'DELETE', payload: {'id': productId});
     });
   }
 
@@ -475,9 +559,20 @@ class AmanaDb {
       if (c.id == null) {
         id = await txn.insert('customers', {'name': c.name.trim(), 'phone': c.phone.trim(), 'address': c.address.trim(), 'balance_due': c.balanceDue, 'created_at': _now()});
         await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_CUSTOMER', details: 'Sabon kwastoma: ${c.name}', entityType: 'customer', entityId: '$id', operation: 'INSERT', payload: c.toMap()..['id'] = id);
+      } else {
+        await txn.update('customers', {'name': c.name.trim(), 'phone': c.phone.trim(), 'address': c.address.trim(), 'balance_due': c.balanceDue}, where: 'id = ?', whereArgs: [c.id]);
+        await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_CUSTOMER', details: 'An gyara kwastoma: ${c.name}', entityType: 'customer', entityId: '${c.id}', operation: 'UPDATE', payload: c.toMap());
       }
     });
     return id;
+  }
+
+  Future<void> deleteCustomer({required int customerId, required StaffUser actor}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('customers', where: 'id = ?', whereArgs: [customerId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'DELETE_CUSTOMER', details: 'An goge kwastoma #$customerId', entityType: 'customer', entityId: '$customerId', operation: 'DELETE', payload: {'id': customerId});
+    });
   }
 
   Future<void> recordDebtPayment({required int customerId, required double amount, required String method, required String note, required StaffUser actor}) async {
@@ -510,9 +605,20 @@ class AmanaDb {
       if (s.id == null) {
         id = await txn.insert('suppliers', {'name': s.name.trim(), 'phone': s.phone.trim(), 'address': s.address.trim(), 'balance_owed': s.balanceOwed, 'created_at': _now()});
         await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'ADD_SUPPLIER', details: 'Sabon Supplier: ${s.name}', entityType: 'supplier', entityId: '$id', operation: 'INSERT', payload: s.toMap()..['id'] = id);
+      } else {
+        await txn.update('suppliers', {'name': s.name.trim(), 'phone': s.phone.trim(), 'address': s.address.trim(), 'balance_owed': s.balanceOwed}, where: 'id = ?', whereArgs: [s.id]);
+        await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'EDIT_SUPPLIER', details: 'An gyara Supplier: ${s.name}', entityType: 'supplier', entityId: '${s.id}', operation: 'UPDATE', payload: s.toMap());
       }
     });
     return id;
+  }
+
+  Future<void> deleteSupplier({required int supplierId, required StaffUser actor}) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('suppliers', where: 'id = ?', whereArgs: [supplierId]);
+      await _logAndQueue(txn, actorName: actor.name, actorRole: actor.role.label, action: 'DELETE_SUPPLIER', details: 'An goge Supplier #$supplierId', entityType: 'supplier', entityId: '$supplierId', operation: 'DELETE', payload: {'id': supplierId});
+    });
   }
 
   Future<void> paySupplier({required int supplierId, required double amount, required StaffUser actor}) async {
@@ -586,7 +692,7 @@ class AmanaDb {
           if (existingProd.isNotEmpty) {
             prodId = existingProd.first['id'] as int;
           } else {
-            prodId = await txn.insert('products', {'sku': 'SKU-${DateTime.now().millisecondsSinceEpoch % 100000}', 'name': item.product.name.trim(), 'unit': 'pcs', 'stock_qty': 0.0, 'wac_cost': item.unitCost, 'sell_price': item.unitPrice > 0 ? item.unitPrice : item.unitCost, 'reorder_level': 5.0, 'updated_at': when});
+            prodId = await txn.insert('products', {'sku': 'SKU-${DateTime.now().millisecondsSinceEpoch % 100000}', 'name': item.product.name.trim(), 'unit': 'pcs', 'stock_qty': 0.0, 'wac_cost': item.unitCost, 'sell_price': item.unitPrice > 0 ? item.unitPrice : item.unitCost, 'min_sell_price': 0.0, 'reorder_level': 5.0, 'updated_at': when});
           }
         }
         final m = {'po_id': poId, 'product_id': prodId, 'product_name': item.product.name.trim(), 'qty': item.qty, 'unit_cost': item.unitCost};
@@ -964,6 +1070,45 @@ class AmanaDb {
     return ProfitLossSummary(sales: sales, cogs: cogs, expenses: expenses, purchases: purchases, grossProfit: gross, netProfit: gross - expenses);
   }
 
+  Future<OpenCloseReport> getOpenCloseReport(DateTime date) async {
+    final db = await database;
+    final day = date.toIso8601String().substring(0, 10);
+    final endOfDay = '${day}T23:59:59.999';
+    final products = await getProducts();
+    final itemRows = <OpenCloseItemRow>[];
+    double totOpen = 0, totClose = 0;
+
+    for (final prod in products) {
+      final pid = prod.id ?? 0;
+      if (pid <= 0) continue;
+      final rInDay = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM purchase_order_items i JOIN purchase_orders p ON p.id=i.po_id WHERE i.product_id=? AND p.status='received' AND p.created_at LIKE ?", [pid, '$day%']);
+      final rOutDay = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=? AND s.status='completed' AND s.created_at LIKE ?", [pid, '$day%']);
+      final rInAfter = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM purchase_order_items i JOIN purchase_orders p ON p.id=i.po_id WHERE i.product_id=? AND p.status='received' AND p.created_at > ?", [pid, endOfDay]);
+      final rOutAfter = await db.rawQuery("SELECT COALESCE(SUM(i.qty),0) AS q FROM sale_items i JOIN sales s ON s.id=i.sale_id WHERE i.product_id=? AND s.status='completed' AND s.created_at > ?", [pid, endOfDay]);
+
+      final inDay = (rInDay.first['q'] as num).toDouble();
+      final outDay = (rOutDay.first['q'] as num).toDouble();
+      final inAfter = (rInAfter.first['q'] as num).toDouble();
+      final outAfter = (rOutAfter.first['q'] as num).toDouble();
+
+      final rawClose = prod.stockQty - inAfter + outAfter;
+      final closeQty = rawClose < 0 ? 0.0 : rawClose;
+      final rawOpen = closeQty - inDay + outDay;
+      final openQty = rawOpen < 0 ? 0.0 : rawOpen;
+      final row = OpenCloseItemRow(name: prod.name, unit: prod.unit, openQty: openQty, inQty: inDay, outQty: outDay, closeQty: closeQty, price: prod.sellPrice);
+      totOpen += row.openAmount;
+      totClose += row.closeAmount;
+      itemRows.add(row);
+    }
+
+    final sIn = ((await db.rawQuery("SELECT COALESCE(SUM(amount_paid),0) AS a FROM sales WHERE status='completed' AND created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
+    final dIn = ((await db.rawQuery("SELECT COALESCE(SUM(amount),0) AS a FROM debt_payments WHERE created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
+    final pOut = ((await db.rawQuery("SELECT COALESCE(SUM(amount_paid),0) AS a FROM purchase_orders WHERE created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
+    final eOut = ((await db.rawQuery("SELECT COALESCE(SUM(amount),0) AS a FROM expenses WHERE created_at LIKE ?", ['$day%'])).first['a'] as num).toDouble();
+
+    return OpenCloseReport(items: itemRows, totalOpenAmount: totOpen, totalCloseAmount: totClose, salesIn: sIn, debtIn: dIn, purchaseOut: pOut, expenseOut: eOut);
+  }
+
   Future<List<AuditLogRecord>> getAuditLogs() async => (await (await database).query('audit_logs', orderBy: 'id DESC', limit: 150)).map(AuditLogRecord.fromMap).toList();
   Future<List<SyncOutboxRecord>> getOutbox({bool onlyPending = false}) async {
     final db = await database;
@@ -1015,7 +1160,7 @@ class AmanaDb {
 
   Future<String> exportBackupJson() async {
     final db = await database;
-    final data = <String, dynamic>{'app': 'AMANA_BUSINESS_MANAGER', 'version': 1, 'exported_at': _now()};
+    final data = <String, dynamic>{'app': 'AMANA_BUSINESS_MANAGER', 'version': 2, 'exported_at': _now()};
     for (final t in _tables) {
       data[t] = await db.query(t);
     }
