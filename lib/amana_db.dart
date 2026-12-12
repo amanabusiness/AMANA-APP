@@ -1309,36 +1309,45 @@ class ReceiptService {
     required List<({String label, String value, bool bold})> summaryLines,
   }) async {
     final doc = pw.Document();
-    final format = paper == ReceiptPaper.roll80 ? PdfPageFormat.roll80 : PdfPageFormat.a4;
-    final isThermal = paper == ReceiptPaper.roll80;
+    final isThermal = paper == ReceiptPaper.thermal80;
     final baseSize = isThermal ? 8.5 : 10.0;
     final titleSize = isThermal ? 12.0 : 17.0;
 
-    doc.addPage(pw.MultiPage(
-      pageFormat: format,
-      margin: isThermal ? const pw.EdgeInsets.all(8) : const pw.EdgeInsets.all(24),
-      build: (_) => [
-        pw.Center(child: pw.Text(shop['shop_name'] ?? 'AMANA BUSINESS MANAGER', style: pw.TextStyle(fontSize: titleSize, fontWeight: pw.FontWeight.bold))),
-        if ((shop['shop_phone'] ?? '').isNotEmpty) pw.Center(child: pw.Text('Tel: ${shop['shop_phone']}', style: pw.TextStyle(fontSize: baseSize - 1))),
-        pw.SizedBox(height: 6),
-        pw.Divider(thickness: 0.8),
-        pw.Center(child: pw.Text(title, style: pw.TextStyle(fontSize: baseSize + 2, fontWeight: pw.FontWeight.bold))),
-        if (subtitle.isNotEmpty) pw.Center(child: pw.Text(subtitle, style: pw.TextStyle(fontSize: baseSize - 1))),
-        pw.SizedBox(height: 8),
-        pw.Table(
-          border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
-          children: [
-            pw.TableRow(
-              decoration: const pw.BoxDecoration(color: PdfColors.grey200),
-              children: headers.map((h) => _cell(h, baseSize - 0.5, bold: true)).toList(),
-            ),
-            ...rows.map((r) => pw.TableRow(children: r.map((c) => _cell(c, baseSize - 0.5)).toList())),
-          ],
-        ),
-        pw.SizedBox(height: 10),
-        ...summaryLines.map((s) => _row(s.label, s.value, baseSize, s.bold)),
-      ],
-    ));
+    final content = <pw.Widget>[
+      pw.Center(child: pw.Text(shop['shop_name'] ?? 'AMANA BUSINESS MANAGER', style: pw.TextStyle(fontSize: titleSize, fontWeight: pw.FontWeight.bold))),
+      if ((shop['shop_phone'] ?? '').isNotEmpty) pw.Center(child: pw.Text('Tel: ${shop['shop_phone']}', style: pw.TextStyle(fontSize: baseSize - 1))),
+      pw.SizedBox(height: 6),
+      pw.Divider(thickness: 0.8),
+      pw.Center(child: pw.Text(title, style: pw.TextStyle(fontSize: baseSize + 2, fontWeight: pw.FontWeight.bold))),
+      if (subtitle.isNotEmpty) pw.Center(child: pw.Text(subtitle, style: pw.TextStyle(fontSize: baseSize - 1))),
+      pw.SizedBox(height: 8),
+      pw.Table(
+        border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
+        children: [
+          pw.TableRow(
+            decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+            children: headers.map((h) => _cell(h, baseSize - 0.5, bold: true)).toList(),
+          ),
+          ...rows.map((r) => pw.TableRow(children: r.map((c) => _cell(c, baseSize - 0.5)).toList())),
+        ],
+      ),
+      pw.SizedBox(height: 10),
+      ...summaryLines.map((s) => _row(s.label, s.value, baseSize, s.bold)),
+    ];
+
+    if (isThermal) {
+      doc.addPage(pw.Page(
+        pageFormat: PdfPageFormat.roll80,
+        margin: const pw.EdgeInsets.all(8),
+        build: (_) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: content),
+      ));
+    } else {
+      doc.addPage(pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        build: (_) => content,
+      ));
+    }
     return doc.save();
   }
 
